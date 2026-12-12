@@ -1,4 +1,3 @@
-
 // import { useState, useEffect, useRef } from "react";
 // import {
 //   collection,
@@ -27,6 +26,8 @@
 //   X,
 //   Mic,
 //   History,
+//   Truck,
+//   ShieldCheck,
 // } from "lucide-react";
 
 // const MARATHI_MONTHS = [
@@ -62,6 +63,68 @@
 //   return isNaN(d.getTime()) ? null : d;
 // }
 
+// // Safely extract date from either Driver or Owner trip document
+// function getTripDate(trip) {
+//   return (
+//     trip?.createdAt ||
+//     trip?.serverCreatedAt ||
+//     trip?.timestamp ||
+//     trip?.date ||
+//     null
+//   );
+// }
+
+// // Safely extract paid amount across Driver & Owner schemas
+// function getTripPaidAmount(trip) {
+//   if (trip?.paidAmount !== undefined && trip?.paidAmount !== null) {
+//     return Number(trip.paidAmount) || 0;
+//   }
+//   if (
+//     trip?.partialPaidAmount !== undefined &&
+//     trip?.partialPaidAmount !== null
+//   ) {
+//     return Number(trip.partialPaidAmount) || 0;
+//   }
+//   if (trip?.jamaAmount !== undefined && trip?.jamaAmount !== null) {
+//     return Number(trip.jamaAmount) || 0;
+//   }
+//   if (trip?.paymentStatus === "jama" && trip?.amount !== undefined) {
+//     return Number(trip.amount) || 0;
+//   }
+//   return 0;
+// }
+
+// // Safely extract pending amount across Driver & Owner schemas
+// function getTripPendingAmount(trip) {
+//   if (trip?.pendingAmount !== undefined && trip?.pendingAmount !== null) {
+//     return Number(trip.pendingAmount) || 0;
+//   }
+//   if (trip?.bakiAmount !== undefined && trip?.bakiAmount !== null) {
+//     return Number(trip.bakiAmount) || 0;
+//   }
+//   if (trip?.paymentStatus === "baki" && trip?.amount !== undefined) {
+//     return Number(trip.amount) || 0;
+//   }
+//   return 0;
+// }
+
+// // Identify whether trip was saved by Owner or Driver
+// function getTripRole(trip) {
+//   if (trip?.addedByRole === "owner") return "owner";
+//   if ((trip?.driverName || "").includes("(मालक)")) return "owner";
+//   return "driver";
+// }
+
+// function getAddedByDisplay(trip) {
+//   const role = getTripRole(trip);
+//   const rawName = (trip?.driverName || "").trim();
+//   if (role === "owner") {
+//     if (!rawName) return "मालक";
+//     return rawName.replace(/\s*\(मालक\)\s*$/, "");
+//   }
+//   return rawName || "ड्रायव्हर";
+// }
+
 // function formatMarathiDate(val) {
 //   const d = parseDateValue(val);
 //   if (!d) return "तारीख उपलब्ध नाही";
@@ -92,12 +155,12 @@
 //   if (Array.isArray(trip.paymentHistory) && trip.paymentHistory.length > 0) {
 //     return trip.paymentHistory;
 //   }
-//   const initialPaid = Number(trip.paidAmount ?? trip.partialPaidAmount ?? 0);
+//   const initialPaid = getTripPaidAmount(trip);
 //   if (initialPaid > 0) {
 //     return [
 //       {
 //         amount: initialPaid,
-//         paidAt: trip.createdAt,
+//         paidAt: getTripDate(trip),
 //         label:
 //           trip.paymentStatus === "nimbaki"
 //             ? "सुरुवातीची निमबाकी जमा"
@@ -187,8 +250,30 @@
 //   );
 // }
 
+// // Role badge showing whether trip was entered by Driver or Owner
+// function AddedByBadge({ trip }) {
+//   const role = getTripRole(trip);
+//   const name = getAddedByDisplay(trip);
+
+//   if (role === "owner") {
+//     return (
+//       <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">
+//         <ShieldCheck className="w-3 h-3 text-sky-400 shrink-0" />
+//         मालक नोंद: {name}
+//       </span>
+//     );
+//   }
+
+//   return (
+//     <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30">
+//       <Truck className="w-3 h-3 text-purple-400 shrink-0" />
+//       ड्रायव्हर नोंद: {name}
+//     </span>
+//   );
+// }
+
 // export default function AllTrips({ user, onBack }) {
-//   const [activeTab, setActiveTab] = useState("pending"); // "pending" | "paid"
+//   const [activeTab, setActiveTab] = useState("pending"); // "pending" | "paid" | "all"
 //   const [searchQuery, setSearchQuery] = useState("");
 //   const [expandedCustomer, setExpandedCustomer] = useState(null);
 
@@ -205,7 +290,7 @@
 //     readCachedArray("owner_cached_trips")
 //   );
 
-//   // Real-time Firestore listener with offline cache fallback
+//   // Real-time Firestore listener reading ALL trips (both Driver + Owner)
 //   useEffect(() => {
 //     const unsub = onSnapshot(
 //       collection(db, "trips"),
@@ -229,27 +314,30 @@
 
 //   // Sort all trips newest first
 //   const sortedTrips = [...trips].sort((a, b) => {
-//     const da = parseDateValue(a.createdAt)?.getTime() || 0;
-//     const dbTime = parseDateValue(b.createdAt)?.getTime() || 0;
+//     const da = parseDateValue(getTripDate(a))?.getTime() || 0;
+//     const dbTime = parseDateValue(getTripDate(b))?.getTime() || 0;
 //     return dbTime - da;
 //   });
 
 //   // Split trips into Paid (पेमेंट पूर्ण) vs Pending (बाकी / निमबाकी)
-//   const paidTripsList = sortedTrips.filter(
-//     (t) => t.paymentStatus === "jama" && Number(t.pendingAmount || 0) === 0
-//   );
+//   const paidTripsList = sortedTrips.filter((t) => {
+//     const pendingAmt = getTripPendingAmount(t);
+//     return t.paymentStatus === "jama" && pendingAmt === 0;
+//   });
 
-//   const pendingTripsList = sortedTrips.filter(
-//     (t) =>
+//   const pendingTripsList = sortedTrips.filter((t) => {
+//     const pendingAmt = getTripPendingAmount(t);
+//     return (
 //       t.paymentStatus === "baki" ||
 //       t.paymentStatus === "nimbaki" ||
-//       Number(t.pendingAmount || 0) > 0
-//   );
+//       pendingAmt > 0
+//     );
+//   });
 
 //   // Group Paid Trips by Customer Mobile (Bill History View)
 //   const paidCustomersMap = new Map();
 //   paidTripsList.forEach((trip) => {
-//     const key = trip.customerMobile || trip.customerName || "unknown";
+//     const key = trip.customerMobile || trip.customerName || trip.id || "unknown";
 //     if (!paidCustomersMap.has(key)) {
 //       paidCustomersMap.set(key, {
 //         key,
@@ -261,13 +349,13 @@
 //     }
 //     const group = paidCustomersMap.get(key);
 //     group.trips.push(trip);
-//     group.totalPaid += Number(trip.paidAmount ?? trip.partialPaidAmount ?? 0);
+//     group.totalPaid += getTripPaidAmount(trip);
 //   });
 
 //   // Group Pending Trips by Customer Mobile (Baki View with Installment History)
 //   const pendingCustomersMap = new Map();
 //   pendingTripsList.forEach((trip) => {
-//     const key = trip.customerMobile || trip.customerName || "unknown";
+//     const key = trip.customerMobile || trip.customerName || trip.id || "unknown";
 //     if (!pendingCustomersMap.has(key)) {
 //       pendingCustomersMap.set(key, {
 //         key,
@@ -283,8 +371,8 @@
 //     const group = pendingCustomersMap.get(key);
 //     group.trips.push(trip);
 
-//     const pendingAmt = Number(trip.pendingAmount || 0);
-//     const paidAmt = Number(trip.paidAmount ?? trip.partialPaidAmount ?? 0);
+//     const pendingAmt = getTripPendingAmount(trip);
+//     const paidAmt = getTripPaidAmount(trip);
 
 //     group.totalPending += pendingAmt;
 //     group.totalPaidSoFar += paidAmt;
@@ -297,7 +385,10 @@
 //       });
 //     });
 
-//     if (trip.paymentStatus === "nimbaki" && pendingAmt === 0) {
+//     if (
+//       (trip.paymentStatus === "nimbaki" || trip.paymentStatus === "baki") &&
+//       pendingAmt === 0
+//     ) {
 //       group.hasUnpricedNimbaki = true;
 //     }
 //   });
@@ -313,20 +404,27 @@
 
 //   const query = searchQuery.trim().toLowerCase();
 
+//   const matchesSearchCustomer = (c) =>
+//     !query ||
+//     c.name.toLowerCase().includes(query) ||
+//     c.mobile.includes(query) ||
+//     c.trips.some((t) => (t.driverName || "").toLowerCase().includes(query));
+
 //   const filteredPaidCustomers = Array.from(paidCustomersMap.values()).filter(
-//     (c) =>
-//       !query ||
-//       c.name.toLowerCase().includes(query) ||
-//       c.mobile.includes(query)
+//     matchesSearchCustomer
 //   );
 
 //   const filteredPendingCustomers = Array.from(
 //     pendingCustomersMap.values()
-//   ).filter(
-//     (c) =>
+//   ).filter(matchesSearchCustomer);
+
+//   const filteredAllTrips = sortedTrips.filter(
+//     (t) =>
 //       !query ||
-//       c.name.toLowerCase().includes(query) ||
-//       c.mobile.includes(query)
+//       (t.customerName || "").toLowerCase().includes(query) ||
+//       (t.customerMobile || "").includes(query) ||
+//       (t.driverName || "").toLowerCase().includes(query) ||
+//       (t.extraInfo || "").toLowerCase().includes(query)
 //   );
 
 //   const grandTotalPending = Array.from(pendingCustomersMap.values()).reduce(
@@ -334,7 +432,22 @@
 //     0
 //   );
 
-//   // Open settlement form for a customer
+//   // Toggle pending customer bill dropdown cleanly
+//   const togglePendingCustomer = (custKey) => {
+//     const targetId = `pending-${custKey}`;
+//     if (expandedCustomer === targetId) {
+//       setExpandedCustomer(null);
+//       if (settlingCustomerKey === custKey) {
+//         setSettlingCustomerKey(null);
+//       }
+//     } else {
+//       setExpandedCustomer(targetId);
+//       setSettlingCustomerKey(null);
+//       setSettleError("");
+//     }
+//   };
+
+//   // Open settlement form for a customer inside the expanded bill view
 //   const openSettleForm = (cust) => {
 //     setSettlingCustomerKey(cust.key);
 //     setReceivedNow("");
@@ -357,7 +470,6 @@
 //       return;
 //     }
 
-//     // If known totalPending > 0 and no unpriced nimbaki, prevent overpaying
 //     if (
 //       cust.totalPending > 0 &&
 //       !cust.hasUnpricedNimbaki &&
@@ -376,20 +488,18 @@
 
 //     // Sort customer's pending trips oldest first (FIFO distribution)
 //     const oldestFirstTrips = [...cust.trips].sort((a, b) => {
-//       const da = parseDateValue(a.createdAt)?.getTime() || 0;
-//       const dbTime = parseDateValue(b.createdAt)?.getTime() || 0;
+//       const da = parseDateValue(getTripDate(a))?.getTime() || 0;
+//       const dbTime = parseDateValue(getTripDate(b))?.getTime() || 0;
 //       return da - dbTime;
 //     });
 
 //     let remainingToDistribute = receivedAmt;
-//     let handledUnpricedNimbaki = false;
+//     let handledUnpricedTrip = false;
 //     const updatesByTripId = new Map();
 
 //     oldestFirstTrips.forEach((trip) => {
-//       const currentPaid = Number(
-//         trip.paidAmount ?? trip.partialPaidAmount ?? 0
-//       );
-//       const currentPending = Number(trip.pendingAmount || 0);
+//       const currentPaid = getTripPaidAmount(trip);
+//       const currentPending = getTripPendingAmount(trip);
 //       const existingHistory = getTripInstallments(trip);
 
 //       // Case 1: Trip has a known pending balance
@@ -420,13 +530,13 @@
 //           updatedAt: serverTimestamp(),
 //         });
 //       }
-//       // Case 2: Driver-logged "nimbaki" without tripRate (currentPending === 0)
+//       // Case 2: Driver-logged "nimbaki" or "baki" without tripRate (currentPending === 0)
 //       else if (
-//         trip.paymentStatus === "nimbaki" &&
-//         !handledUnpricedNimbaki &&
+//         (trip.paymentStatus === "nimbaki" || trip.paymentStatus === "baki") &&
+//         !handledUnpricedTrip &&
 //         remainingToDistribute > 0
 //       ) {
-//         handledUnpricedNimbaki = true;
+//         handledUnpricedTrip = true;
 //         const appliedHere = remainingToDistribute;
 //         remainingToDistribute = 0;
 
@@ -475,14 +585,12 @@
 //         );
 //       }
 
-//       // Update local trips state & localStorage
 //       const nextTrips = trips.map((t) =>
 //         updatesByTripId.has(t.id) ? { ...t, ...updatesByTripId.get(t.id) } : t
 //       );
 //       setTrips(nextTrips);
 //       localStorage.setItem("owner_cached_trips", JSON.stringify(nextTrips));
 
-//       // Close settlement form & show confirmation
 //       setSettlingCustomerKey(null);
 //       setReceivedNow("");
 //       setExtraRemainingBaki("");
@@ -510,7 +618,7 @@
 //     }
 //   };
 
-//   // Build WhatsApp URL with pre-filled Marathi payment reminder including previous paid & current baki
+//   // Build WhatsApp URL with pre-filled Marathi payment reminder
 //   const getWhatsAppReminderUrl = (customer) => {
 //     const cleanPhone = (customer.mobile || "").replace(/\D/g, "");
 //     const formattedPhone =
@@ -518,7 +626,7 @@
 
 //     const tripDates = customer.trips
 //       .slice(0, 3)
-//       .map((t) => formatMarathiDate(t.createdAt))
+//       .map((t) => formatMarathiDate(getTripDate(t)))
 //       .join(", ");
 
 //     let lines = [
@@ -542,7 +650,7 @@
 //         )}`
 //       );
 //     } else {
-//       lines.push(`• उरलेली निमबाकी रक्कम बाकी आहे.`);
+//       lines.push(`• उरलेली बाकी / निमबाकी रक्कम बाकी आहे.`);
 //     }
 
 //     lines.push(`कृपया उरलेले पेमेंट लवकरात लवकर करावे, ही विनंती.`);
@@ -571,7 +679,7 @@
 //           सर्व ट्रिप्स आणि बिल इतिहास
 //         </h2>
 //         <p className="text-sm text-slate-400 mt-0.5">
-//           बाकी रक्कम सेटल करा किंवा पूर्ण झालेल्या बिलांचा इतिहास पहा
+//           सर्व ट्रिप्स व बिलांचा हिशोब
 //         </p>
 //       </div>
 
@@ -606,8 +714,8 @@
 //         </div>
 //       )}
 
-//       {/* 2 Main Navigation Tabs */}
-//       <div className="grid grid-cols-2 gap-3">
+//       {/* 3 Main Navigation Tabs */}
+//       <div className="grid grid-cols-3 gap-2">
 //         <button
 //           type="button"
 //           onClick={() => {
@@ -615,14 +723,14 @@
 //             setExpandedCustomer(null);
 //             setSettlingCustomerKey(null);
 //           }}
-//           className={`py-3.5 px-3 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 border transition cursor-pointer ${
+//           className={`py-3 px-2 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 border transition cursor-pointer ${
 //             activeTab === "pending"
 //               ? "bg-rose-500 text-white border-rose-400 shadow-lg"
 //               : "bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700"
 //           }`}
 //         >
 //           <AlertCircle className="w-4 h-4 shrink-0" />
-//           <span>बाकी रक्कम ({pendingCustomersMap.size})</span>
+//           <span>बाकी ({pendingCustomersMap.size})</span>
 //         </button>
 
 //         <button
@@ -632,23 +740,40 @@
 //             setExpandedCustomer(null);
 //             setSettlingCustomerKey(null);
 //           }}
-//           className={`py-3.5 px-3 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 border transition cursor-pointer ${
+//           className={`py-3 px-2 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 border transition cursor-pointer ${
 //             activeTab === "paid"
 //               ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg"
 //               : "bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700"
 //           }`}
 //         >
 //           <CheckCircle2 className="w-4 h-4 shrink-0" />
-//           <span>पेमेंट पूर्ण ({paidCustomersMap.size})</span>
+//           <span>पूर्ण ({paidCustomersMap.size})</span>
+//         </button>
+
+//         <button
+//           type="button"
+//           onClick={() => {
+//             setActiveTab("all");
+//             setExpandedCustomer(null);
+//             setSettlingCustomerKey(null);
+//           }}
+//           className={`py-3 px-2 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+//             activeTab === "all"
+//               ? "bg-sky-500 text-slate-950 border-sky-400 shadow-lg"
+//               : "bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700"
+//           }`}
+//         >
+//           <Route className="w-4 h-4 shrink-0" />
+//           <span>सर्व ट्रिप्स ({sortedTrips.length})</span>
 //         </button>
 //       </div>
 
-//       {/* Search Bar (Name or Mobile Number) */}
+//       {/* Search Bar (Customer Name, Mobile Number, or Driver Name) */}
 //       <div className="flex items-center gap-2.5 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 focus-within:border-sky-500">
 //         <Search className="w-4 h-4 text-slate-400 shrink-0" />
 //         <input
 //           type="text"
-//           placeholder="ग्राहकाचे नाव किंवा मोबाईल नंबर शोधा..."
+//           placeholder="ग्राहक नाव, मोबाईल नंबर किंवा ड्रायव्हर शोधा..."
 //           value={searchQuery}
 //           onChange={(e) => setSearchQuery(e.target.value)}
 //           className="w-full bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
@@ -656,7 +781,7 @@
 //       </div>
 
 //       {/* =================================================================== */}
-//       {/* TAB 1: PENDING PAYMENTS (BAKI) + PARTIAL/FULL SETTLEMENT + WHATSAPP */}
+//       {/* TAB 1: PENDING PAYMENTS (BAKI) — COLLAPSIBLE "बिल पहा" + SETTLE     */}
 //       {/* =================================================================== */}
 //       {activeTab === "pending" && (
 //         <div className="space-y-4">
@@ -686,7 +811,7 @@
 //               </p>
 //             </div>
 //           ) : (
-//             <div className="space-y-4">
+//             <div className="space-y-3.5">
 //               {filteredPendingCustomers.map((cust) => {
 //                 const isExpanded = expandedCustomer === `pending-${cust.key}`;
 //                 const isSettling = settlingCustomerKey === cust.key;
@@ -698,344 +823,347 @@
 //                     key={cust.key}
 //                     className="bg-slate-900 border border-rose-500/30 rounded-2xl overflow-hidden shadow-lg"
 //                   >
-//                     <div className="p-4 sm:p-5 space-y-4">
-//                       {/* Customer Header + Current Baki Amount */}
-//                       <div className="flex items-start justify-between gap-3">
-//                         <div className="flex items-center gap-3.5">
-//                           <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
-//                             <User className="w-6 h-6 text-rose-400" />
-//                           </div>
-//                           <div>
-//                             <h3 className="text-base sm:text-lg font-bold text-white">
-//                               {cust.name}
-//                             </h3>
-//                             <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
-//                               <Phone className="w-3 h-3 text-slate-500" />
-//                               +91 {cust.mobile || "नंबर नाही"}
-//                             </p>
-//                             <span className="inline-block mt-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-lg bg-slate-800 text-slate-300">
-//                               बाकी ट्रिप्स: {cust.trips.length}
-//                             </span>
-//                           </div>
+//                     {/* Clickable Customer Summary Header (Same style as पूर्ण -> बिल पहा) */}
+//                     <button
+//                       type="button"
+//                       onClick={() => togglePendingCustomer(cust.key)}
+//                       className="w-full text-left p-4 sm:p-5 flex items-center justify-between gap-3 hover:bg-slate-800/40 transition cursor-pointer"
+//                     >
+//                       <div className="flex items-center gap-3.5">
+//                         <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+//                           <User className="w-6 h-6 text-rose-400" />
 //                         </div>
-
-//                         <div className="text-right shrink-0">
-//                           <p className="text-[11px] text-rose-300 font-medium">
-//                             आता बाकी रक्कम
+//                         <div>
+//                           <h3 className="text-base sm:text-lg font-bold text-white">
+//                             {cust.name}
+//                           </h3>
+//                           <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
+//                             <Phone className="w-3 h-3 text-slate-500" />
+//                             {cust.mobile ? `+91 ${cust.mobile}` : "नंबर उपलब्ध नाही"}
 //                           </p>
-//                           {cust.totalPending > 0 ? (
-//                             <p className="text-lg sm:text-xl font-extrabold text-rose-400 flex items-center justify-end">
-//                               <IndianRupee className="w-4 h-4" />
-//                               {cust.totalPending.toLocaleString("en-IN")}
-//                             </p>
-//                           ) : (
-//                             <p className="text-xs font-bold text-amber-300 mt-0.5">
-//                               निमबाकी चालू आहे
-//                             </p>
-//                           )}
+//                           <div className="flex flex-wrap items-center gap-2 mt-2">
+//                             <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
+//                               बाकी ट्रिप: {cust.trips.length}
+//                             </span>
+//                             {cust.totalPending > 0 ? (
+//                               <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-rose-500/15 text-rose-400 border border-rose-500/30">
+//                                 बाकी: ₹{cust.totalPending.toLocaleString("en-IN")}
+//                               </span>
+//                             ) : (
+//                               <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30">
+//                                 बाकी / निमबाकी चालू
+//                               </span>
+//                             )}
+//                             {cust.totalPaidSoFar > 0 && (
+//                               <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+//                                 जमा: ₹{cust.totalPaidSoFar.toLocaleString("en-IN")}
+//                               </span>
+//                             )}
+//                           </div>
 //                         </div>
 //                       </div>
 
-//                       {/* Previous Installments History Strip */}
-//                       {cust.totalPaidSoFar > 0 && (
-//                         <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
-//                           <div className="flex items-center justify-between text-xs">
-//                             <span className="font-bold text-amber-300 flex items-center gap-1.5">
-//                               <History className="w-4 h-4 text-amber-400" />
-//                               यापूर्वी जमा झालेले पैसे (हप्ते):
-//                             </span>
-//                             <span className="font-extrabold text-emerald-400">
-//                               एकूण जमा: ₹
-//                               {cust.totalPaidSoFar.toLocaleString("en-IN")}
-//                             </span>
-//                           </div>
-
-//                           {cust.installments.length > 0 && (
-//                             <div className="space-y-1 pt-1 border-t border-amber-500/20">
-//                               {cust.installments.map((inst, i) => (
-//                                 <div
-//                                   key={i}
-//                                   className="flex items-center justify-between text-xs text-slate-200"
-//                                 >
-//                                   <span>
-//                                     • {formatMarathiDate(inst.paidAt)} (
-//                                     {inst.label || "जमा"})
-//                                   </span>
-//                                   <span className="font-bold text-emerald-400">
-//                                     + ₹
-//                                     {Number(inst.amount || 0).toLocaleString(
-//                                       "en-IN"
-//                                     )}
-//                                   </span>
-//                                 </div>
-//                               ))}
-//                             </div>
-//                           )}
-//                         </div>
-//                       )}
-
-//                       {/* Primary Action Buttons: Settle Payment + WhatsApp + View Details */}
-//                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-//                         {/* Settle / Record Installment Button */}
-//                         <button
-//                           type="button"
-//                           onClick={() =>
-//                             isSettling
-//                               ? setSettlingCustomerKey(null)
-//                               : openSettleForm(cust)
-//                           }
-//                           className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition shadow-md cursor-pointer"
-//                         >
-//                           <Wallet className="w-4 h-4 shrink-0" />
-//                           <span>
-//                             {isSettling ? "बंद करा" : "पैसे जमा करा"}
-//                           </span>
-//                         </button>
-
-//                         {/* WhatsApp Reminder Button */}
-//                         {hasValidMobile ? (
-//                           <a
-//                             href={getWhatsAppReminderUrl(cust)}
-//                             target="_blank"
-//                             rel="noreferrer"
-//                             className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition shadow-md"
-//                           >
-//                             <MessageCircle className="w-4 h-4 shrink-0" />
-//                             <span>WhatsApp मेसेज</span>
-//                           </a>
+//                       <div className="flex items-center gap-1 text-xs text-slate-400 shrink-0">
+//                         <span className="hidden sm:inline">
+//                           {isExpanded ? "लपवा" : "बिल पहा"}
+//                         </span>
+//                         {isExpanded ? (
+//                           <ChevronUp className="w-5 h-5 text-slate-400" />
 //                         ) : (
-//                           <button
-//                             type="button"
-//                             disabled
-//                             className="w-full bg-slate-800 text-slate-500 font-semibold text-xs py-3 px-3 rounded-xl cursor-not-allowed"
-//                           >
-//                             नंबर नाही
-//                           </button>
+//                           <ChevronDown className="w-5 h-5 text-slate-400" />
+//                         )}
+//                       </div>
+//                     </button>
+
+//                     {/* Expanded Bill Details + Settle Payment Inside */}
+//                     {isExpanded && (
+//                       <div className="border-t border-slate-800 bg-slate-950/70 p-4 space-y-3.5">
+//                         {/* Previous Installments History Strip */}
+//                         {cust.totalPaidSoFar > 0 && (
+//                           <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+//                             <div className="flex items-center justify-between text-xs">
+//                               <span className="font-bold text-amber-300 flex items-center gap-1.5">
+//                                 <History className="w-4 h-4 text-amber-400" />
+//                                 यापूर्वी जमा झालेले पैसे (हप्ते):
+//                               </span>
+//                               <span className="font-extrabold text-emerald-400">
+//                                 एकूण जमा: ₹
+//                                 {cust.totalPaidSoFar.toLocaleString("en-IN")}
+//                               </span>
+//                             </div>
+
+//                             {cust.installments.length > 0 && (
+//                               <div className="space-y-1 pt-1 border-t border-amber-500/20">
+//                                 {cust.installments.map((inst, i) => (
+//                                   <div
+//                                     key={i}
+//                                     className="flex items-center justify-between text-xs text-slate-200"
+//                                   >
+//                                     <span>
+//                                       • {formatMarathiDate(inst.paidAt)} (
+//                                       {inst.label || "जमा"})
+//                                     </span>
+//                                     <span className="font-bold text-emerald-400">
+//                                       + ₹
+//                                       {Number(inst.amount || 0).toLocaleString(
+//                                         "en-IN"
+//                                       )}
+//                                     </span>
+//                                   </div>
+//                                 ))}
+//                               </div>
+//                             )}
+//                           </div>
 //                         )}
 
-//                         {/* Expand Trips Button */}
-//                         <button
-//                           type="button"
-//                           onClick={() =>
-//                             setExpandedCustomer(
-//                               isExpanded ? null : `pending-${cust.key}`
-//                             )
-//                           }
-//                           className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer"
-//                         >
-//                           <Route className="w-4 h-4 text-sky-400" />
-//                           <span>{isExpanded ? "लपवा" : "ट्रिप्स पहा"}</span>
-//                           {isExpanded ? (
-//                             <ChevronUp className="w-4 h-4" />
-//                           ) : (
-//                             <ChevronDown className="w-4 h-4" />
-//                           )}
-//                         </button>
-//                       </div>
+//                         {/* Pending Trips List */}
+//                         <div className="space-y-2.5">
+//                           <p className="text-xs font-semibold text-rose-400">
+//                             बाकी ट्रिप्सचा तपशील:
+//                           </p>
+//                           {cust.trips.map((trip, idx) => {
+//                             const pendingAmt = getTripPendingAmount(trip);
+//                             const paidAmt = getTripPaidAmount(trip);
+//                             const isNimbaki = trip.paymentStatus === "nimbaki";
 
-//                       {/* INLINE SETTLEMENT PANEL (Partial or Full Payment) */}
-//                       {isSettling && (
-//                         <form
-//                           onSubmit={(e) => handleConfirmSettlement(e, cust)}
-//                           className="p-4 rounded-2xl bg-slate-950 border border-sky-500/40 space-y-3.5"
-//                         >
-//                           <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-//                             <h4 className="text-sm font-bold text-sky-300">
-//                               बाकी रक्कम जमा करा ({cust.name})
-//                             </h4>
+//                             return (
+//                               <div
+//                                 key={trip.id || idx}
+//                                 className="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2"
+//                               >
+//                                 <div className="flex flex-wrap items-center justify-between gap-2">
+//                                   <span className="text-xs text-slate-300 flex items-center gap-1.5">
+//                                     <Clock className="w-3.5 h-3.5 text-slate-400" />
+//                                     {formatMarathiDateTime(getTripDate(trip))}
+//                                   </span>
+//                                   <span
+//                                     className={`text-xs font-bold px-2.5 py-0.5 rounded-lg border ${
+//                                       isNimbaki
+//                                         ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+//                                         : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+//                                     }`}
+//                                   >
+//                                     {isNimbaki
+//                                       ? `निमबाकी (₹${paidAmt.toLocaleString(
+//                                           "en-IN"
+//                                         )} जमा${
+//                                           pendingAmt > 0
+//                                             ? ` • ₹${pendingAmt.toLocaleString(
+//                                                 "en-IN"
+//                                               )} बाकी`
+//                                             : ""
+//                                         })`
+//                                       : pendingAmt > 0
+//                                       ? `बाकी: ₹${pendingAmt.toLocaleString(
+//                                           "en-IN"
+//                                         )}`
+//                                       : "बाकी नोंद"}
+//                                   </span>
+//                                 </div>
+
+//                                 {trip.tripRate && (
+//                                   <p className="text-xs text-slate-400">
+//                                     ट्रिप दर: ₹
+//                                     {Number(trip.tripRate).toLocaleString(
+//                                       "en-IN"
+//                                     )}
+//                                   </p>
+//                                 )}
+
+//                                 {trip.extraInfo && (
+//                                   <p className="text-xs text-slate-300 bg-slate-950 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+//                                     <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+//                                     <span>{trip.extraInfo}</span>
+//                                   </p>
+//                                 )}
+
+//                                 <div>
+//                                   <AddedByBadge trip={trip} />
+//                                 </div>
+//                               </div>
+//                             );
+//                           })}
+//                         </div>
+
+//                         {/* Action Buttons Inside Expanded Bill: Settle + WhatsApp */}
+//                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+//                           <button
+//                             type="button"
+//                             onClick={() =>
+//                               isSettling
+//                                 ? setSettlingCustomerKey(null)
+//                                 : openSettleForm(cust)
+//                             }
+//                             className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition shadow-md cursor-pointer"
+//                           >
+//                             <Wallet className="w-4 h-4 shrink-0" />
+//                             <span>
+//                               {isSettling ? "फॉर्म बंद करा" : "पैसे जमा करा (Settle)"}
+//                             </span>
+//                           </button>
+
+//                           {hasValidMobile ? (
+//                             <a
+//                               href={getWhatsAppReminderUrl(cust)}
+//                               target="_blank"
+//                               rel="noreferrer"
+//                               className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition shadow-md"
+//                             >
+//                               <MessageCircle className="w-4 h-4 shrink-0" />
+//                               <span>WhatsApp मेसेज</span>
+//                             </a>
+//                           ) : (
 //                             <button
 //                               type="button"
-//                               onClick={() => setSettlingCustomerKey(null)}
-//                               className="text-slate-400 hover:text-white cursor-pointer"
+//                               disabled
+//                               className="w-full bg-slate-800 text-slate-500 font-semibold text-xs py-3 px-3 rounded-xl cursor-not-allowed"
 //                             >
-//                               <X className="w-4 h-4" />
+//                               नंबर नाही
 //                             </button>
-//                           </div>
-
-//                           {settleError && (
-//                             <p className="text-xs font-medium text-red-300 bg-red-500/15 border border-red-500/30 rounded-lg p-2.5">
-//                               {settleError}
-//                             </p>
 //                           )}
+//                         </div>
 
-//                           {/* Quick Full Settle Button if totalPending is known */}
-//                           {cust.totalPending > 0 && (
-//                             <div className="flex items-center justify-between gap-2 bg-slate-900 rounded-xl p-2.5 border border-slate-800">
-//                               <span className="text-xs text-slate-300">
-//                                 एकूण बाकी:{" "}
-//                                 <strong className="text-rose-400">
-//                                   ₹{cust.totalPending.toLocaleString("en-IN")}
-//                                 </strong>
-//                               </span>
+//                         {/* INLINE SETTLEMENT PANEL (Opens when user clicks पैसे जमा करा) */}
+//                         {isSettling && (
+//                           <form
+//                             onSubmit={(e) => handleConfirmSettlement(e, cust)}
+//                             className="p-4 rounded-2xl bg-slate-900 border border-sky-500/40 space-y-3.5"
+//                           >
+//                             <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+//                               <h4 className="text-sm font-bold text-sky-300">
+//                                 बाकी रक्कम जमा करा ({cust.name})
+//                               </h4>
 //                               <button
 //                                 type="button"
-//                                 onClick={() =>
-//                                   setReceivedNow(String(cust.totalPending))
-//                                 }
-//                                 className="text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg cursor-pointer"
+//                                 onClick={() => setSettlingCustomerKey(null)}
+//                                 className="text-slate-400 hover:text-white cursor-pointer"
 //                               >
-//                                 पूर्ण रक्कम भरा (₹
-//                                 {cust.totalPending.toLocaleString("en-IN")})
+//                                 <X className="w-4 h-4" />
 //                               </button>
 //                             </div>
-//                           )}
 
-//                           {/* Amount Received Now Input + Voice Mic */}
-//                           <div>
-//                             <label className="block text-xs font-semibold text-slate-200 mb-1">
-//                               आता किती पैसे दिले? (₹)
-//                             </label>
-//                             <div className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 focus-within:border-sky-400">
-//                               <IndianRupee className="w-4 h-4 text-emerald-400 shrink-0" />
-//                               <input
-//                                 type="number"
-//                                 min="1"
-//                                 placeholder="आता मिळालेली रक्कम टाका"
-//                                 value={receivedNow}
-//                                 onChange={(e) => setReceivedNow(e.target.value)}
-//                                 className="w-full bg-transparent py-1 text-sm text-white placeholder-slate-500 focus:outline-none"
-//                               />
-//                               <NumericMicButton
-//                                 onTranscript={(digits) => setReceivedNow(digits)}
-//                                 onError={setSettleError}
-//                               />
-//                             </div>
-//                           </div>
+//                             {settleError && (
+//                               <p className="text-xs font-medium text-red-300 bg-red-500/15 border border-red-500/30 rounded-lg p-2.5">
+//                                 {settleError}
+//                               </p>
+//                             )}
 
-//                           {/* If driver logged nimbaki without tripRate, ask if any balance still remains */}
-//                           {cust.hasUnpricedNimbaki && (
+//                             {cust.totalPending > 0 && (
+//                               <div className="flex items-center justify-between gap-2 bg-slate-950 rounded-xl p-2.5 border border-slate-800">
+//                                 <span className="text-xs text-slate-300">
+//                                   एकूण बाकी:{" "}
+//                                   <strong className="text-rose-400">
+//                                     ₹{cust.totalPending.toLocaleString("en-IN")}
+//                                   </strong>
+//                                 </span>
+//                                 <button
+//                                   type="button"
+//                                   onClick={() =>
+//                                     setReceivedNow(String(cust.totalPending))
+//                                   }
+//                                   className="text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg cursor-pointer"
+//                                 >
+//                                   पूर्ण रक्कम भरा (₹
+//                                   {cust.totalPending.toLocaleString("en-IN")})
+//                                 </button>
+//                               </div>
+//                             )}
+
 //                             <div>
-//                               <label className="block text-xs font-semibold text-amber-300 mb-1">
-//                                 अजून किती पैसे बाकी राहिले आहेत? (पूर्ण दिले
-//                                 असल्यास 0 ठेवा)
+//                               <label className="block text-xs font-semibold text-slate-200 mb-1">
+//                                 आता किती पैसे दिले? (₹)
 //                               </label>
-//                               <div className="flex items-center gap-2 bg-slate-900 border border-amber-500/40 rounded-xl px-3 py-1.5">
-//                                 <IndianRupee className="w-4 h-4 text-amber-400 shrink-0" />
+//                               <div className="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 focus-within:border-sky-400">
+//                                 <IndianRupee className="w-4 h-4 text-emerald-400 shrink-0" />
 //                                 <input
 //                                   type="number"
-//                                   min="0"
-//                                   placeholder="0 (पूर्ण सेटल) किंवा उरलेली बाकी रक्कम"
-//                                   value={extraRemainingBaki}
-//                                   onChange={(e) =>
-//                                     setExtraRemainingBaki(e.target.value)
-//                                   }
+//                                   min="1"
+//                                   placeholder="आता मिळालेली रक्कम टाका"
+//                                   value={receivedNow}
+//                                   onChange={(e) => setReceivedNow(e.target.value)}
 //                                   className="w-full bg-transparent py-1 text-sm text-white placeholder-slate-500 focus:outline-none"
+//                                 />
+//                                 <NumericMicButton
+//                                   onTranscript={(digits) => setReceivedNow(digits)}
+//                                   onError={setSettleError}
 //                                 />
 //                               </div>
 //                             </div>
-//                           )}
 
-//                           {/* Live Remaining Balance Preview */}
-//                           {cust.totalPending > 0 && Number(receivedNow) > 0 && (
-//                             <div className="text-xs px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between">
-//                               <span className="text-slate-400">
-//                                 या हप्त्यानंतर उरलेली बाकी:
-//                               </span>
-//                               <span
-//                                 className={`font-bold ${
-//                                   Math.max(
+//                             {cust.hasUnpricedNimbaki && (
+//                               <div>
+//                                 <label className="block text-xs font-semibold text-amber-300 mb-1">
+//                                   अजून किती पैसे बाकी राहिले आहेत? (पूर्ण दिले
+//                                   असल्यास 0 ठेवा)
+//                                 </label>
+//                                 <div className="flex items-center gap-2 bg-slate-950 border border-amber-500/40 rounded-xl px-3 py-1.5">
+//                                   <IndianRupee className="w-4 h-4 text-amber-400 shrink-0" />
+//                                   <input
+//                                     type="number"
+//                                     min="0"
+//                                     placeholder="0 (पूर्ण सेटल) किंवा उरलेली बाकी रक्कम"
+//                                     value={extraRemainingBaki}
+//                                     onChange={(e) =>
+//                                       setExtraRemainingBaki(e.target.value)
+//                                     }
+//                                     className="w-full bg-transparent py-1 text-sm text-white placeholder-slate-500 focus:outline-none"
+//                                   />
+//                                 </div>
+//                               </div>
+//                             )}
+
+//                             {cust.totalPending > 0 && Number(receivedNow) > 0 && (
+//                               <div className="text-xs px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
+//                                 <span className="text-slate-400">
+//                                   या हप्त्यानंतर उरलेली बाकी:
+//                                 </span>
+//                                 <span
+//                                   className={`font-bold ${
+//                                     Math.max(
+//                                       0,
+//                                       cust.totalPending - Number(receivedNow)
+//                                     ) === 0
+//                                       ? "text-emerald-400"
+//                                       : "text-rose-400"
+//                                   }`}
+//                                 >
+//                                   {Math.max(
 //                                     0,
 //                                     cust.totalPending - Number(receivedNow)
 //                                   ) === 0
-//                                     ? "text-emerald-400"
-//                                     : "text-rose-400"
-//                                 }`}
-//                               >
-//                                 {Math.max(
-//                                   0,
-//                                   cust.totalPending - Number(receivedNow)
-//                                 ) === 0
-//                                   ? "₹0 (बिल पूर्ण सेटल होईल)"
-//                                   : `₹${Math.max(
-//                                       0,
-//                                       cust.totalPending - Number(receivedNow)
-//                                     ).toLocaleString("en-IN")} बाकी राहील`}
-//                               </span>
-//                             </div>
-//                           )}
-
-//                           {/* Optional Note (Cash / PhonePe / etc.) */}
-//                           <div>
-//                             <label className="block text-xs font-medium text-slate-400 mb-1">
-//                               टीप (ऐच्छिक — उदा. रोख / PhonePe)
-//                             </label>
-//                             <input
-//                               type="text"
-//                               placeholder="उदा. रोख दिले / ऑनलाइन जमा"
-//                               value={settleNote}
-//                               onChange={(e) => setSettleNote(e.target.value)}
-//                               className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
-//                             />
-//                           </div>
-
-//                           <button
-//                             type="submit"
-//                             disabled={isSavingSettlement}
-//                             className="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold text-sm py-3 rounded-xl transition cursor-pointer"
-//                           >
-//                             {isSavingSettlement
-//                               ? "अपडेट करत आहे..."
-//                               : "जमा नोंदवा व हिशोब अपडेट करा"}
-//                           </button>
-//                         </form>
-//                       )}
-//                     </div>
-
-//                     {/* Expanded Pending Trips Details */}
-//                     {isExpanded && (
-//                       <div className="border-t border-slate-800 bg-slate-950/70 p-4 space-y-2.5">
-//                         {cust.trips.map((trip, idx) => {
-//                           const pendingAmt = Number(trip.pendingAmount || 0);
-//                           const paidAmt = Number(
-//                             trip.paidAmount ?? trip.partialPaidAmount ?? 0
-//                           );
-//                           const isNimbaki = trip.paymentStatus === "nimbaki";
-
-//                           return (
-//                             <div
-//                               key={trip.id || idx}
-//                               className="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-1.5"
-//                             >
-//                               <div className="flex items-center justify-between gap-2">
-//                                 <span className="text-xs text-slate-300 flex items-center gap-1.5">
-//                                   <Clock className="w-3.5 h-3.5 text-slate-400" />
-//                                   {formatMarathiDateTime(trip.createdAt)}
-//                                 </span>
-//                                 <span
-//                                   className={`text-xs font-bold px-2.5 py-0.5 rounded-lg border ${
-//                                     isNimbaki
-//                                       ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
-//                                       : "bg-rose-500/15 text-rose-400 border-rose-500/30"
-//                                   }`}
-//                                 >
-//                                   {isNimbaki
-//                                     ? `निमबाकी (₹${paidAmt.toLocaleString(
-//                                         "en-IN"
-//                                       )} जमा${
-//                                         pendingAmt > 0
-//                                           ? ` • ₹${pendingAmt.toLocaleString(
-//                                               "en-IN"
-//                                             )} बाकी`
-//                                           : ""
-//                                       })`
-//                                     : `बाकी: ₹${pendingAmt.toLocaleString(
-//                                         "en-IN"
-//                                       )}`}
+//                                     ? "₹0 (बिल पूर्ण सेटल होईल)"
+//                                     : `₹${Math.max(
+//                                         0,
+//                                         cust.totalPending - Number(receivedNow)
+//                                       ).toLocaleString("en-IN")} बाकी राहील`}
 //                                 </span>
 //                               </div>
+//                             )}
 
-//                               {trip.extraInfo && (
-//                                 <p className="text-xs text-slate-300 bg-slate-950 rounded-lg px-2.5 py-1.5">
-//                                   {trip.extraInfo}
-//                                 </p>
-//                               )}
-
-//                               <p className="text-[11px] text-slate-500">
-//                                 ड्रायव्हर: {trip.driverName || "ड्रायव्हर"}
-//                               </p>
+//                             <div>
+//                               <label className="block text-xs font-medium text-slate-400 mb-1">
+//                                 टीप (ऐच्छिक — उदा. रोख / PhonePe)
+//                               </label>
+//                               <input
+//                                 type="text"
+//                                 placeholder="उदा. रोख दिले / ऑनलाइन जमा"
+//                                 value={settleNote}
+//                                 onChange={(e) => setSettleNote(e.target.value)}
+//                                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
+//                               />
 //                             </div>
-//                           );
-//                         })}
+
+//                             <button
+//                               type="submit"
+//                               disabled={isSavingSettlement}
+//                               className="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold text-sm py-3 rounded-xl transition cursor-pointer"
+//                             >
+//                               {isSavingSettlement
+//                                 ? "अपडेट करत आहे..."
+//                                 : "जमा नोंदवा व हिशोब अपडेट करा"}
+//                             </button>
+//                           </form>
+//                         )}
 //                       </div>
 //                     )}
 //                   </div>
@@ -1117,9 +1245,7 @@
 //                       </p>
 
 //                       {cust.trips.map((trip, idx) => {
-//                         const paidAmt = Number(
-//                           trip.paidAmount ?? trip.partialPaidAmount ?? 0
-//                         );
+//                         const paidAmt = getTripPaidAmount(trip);
 //                         const installments = getTripInstallments(trip);
 
 //                         return (
@@ -1127,10 +1253,10 @@
 //                             key={trip.id || idx}
 //                             className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-2"
 //                           >
-//                             <div className="flex items-center justify-between gap-2">
+//                             <div className="flex flex-wrap items-center justify-between gap-2">
 //                               <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
 //                                 <Calendar className="w-3.5 h-3.5 text-sky-400" />
-//                                 {formatMarathiDateTime(trip.createdAt)}
+//                                 {formatMarathiDateTime(getTripDate(trip))}
 //                               </span>
 //                               <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
 //                                 पूर्ण जमा: ₹{paidAmt.toLocaleString("en-IN")}
@@ -1144,7 +1270,6 @@
 //                               </p>
 //                             )}
 
-//                             {/* Show installment history if paid in multiple parts */}
 //                             {installments.length > 1 && (
 //                               <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1">
 //                                 <p className="text-[11px] font-semibold text-sky-300">
@@ -1177,9 +1302,9 @@
 //                               </p>
 //                             )}
 
-//                             <p className="text-[11px] text-slate-500">
-//                               नोंद करणारे: {trip.driverName || "ड्रायव्हर"}
-//                             </p>
+//                             <div>
+//                               <AddedByBadge trip={trip} />
+//                             </div>
 //                           </div>
 //                         );
 //                       })}
@@ -1191,9 +1316,103 @@
 //           )}
 //         </div>
 //       )}
+
+//       {/* =================================================================== */}
+//       {/* TAB 3: ALL TRIPS FEED (COMBINED CHRONOLOGICAL LIST)                 */}
+//       {/* =================================================================== */}
+//       {activeTab === "all" && (
+//         <div className="space-y-3">
+//           {filteredAllTrips.length === 0 ? (
+//             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+//               <Route className="w-12 h-12 text-slate-600 mx-auto mb-3" />
+//               <p className="text-base font-semibold text-slate-300">
+//                 कोणतीही ट्रिप नोंद सापडली नाही
+//               </p>
+//             </div>
+//           ) : (
+//             filteredAllTrips.map((trip, idx) => {
+//               const paidAmt = getTripPaidAmount(trip);
+//               const pendingAmt = getTripPendingAmount(trip);
+//               const isPaid =
+//                 trip.paymentStatus === "jama" && pendingAmt === 0;
+//               const isNimbaki = trip.paymentStatus === "nimbaki";
+
+//               return (
+//                 <div
+//                   key={trip.id || idx}
+//                   className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5 shadow-md"
+//                 >
+//                   {/* Top Row: Customer Info + Payment Badge */}
+//                   <div className="flex items-start justify-between gap-2">
+//                     <div>
+//                       <h3 className="text-base font-bold text-white">
+//                         {trip.customerName || "ग्राहक"}
+//                       </h3>
+//                       <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
+//                         <Phone className="w-3 h-3 text-slate-500" />
+//                         {trip.customerMobile || "नंबर नाही"}
+//                       </p>
+//                     </div>
+
+//                     <span
+//                       className={`text-xs font-bold px-2.5 py-1 rounded-lg border shrink-0 ${
+//                         isPaid
+//                           ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+//                           : isNimbaki
+//                           ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+//                           : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+//                       }`}
+//                     >
+//                       {isPaid
+//                         ? `पूर्ण जमा: ₹${paidAmt.toLocaleString("en-IN")}`
+//                         : isNimbaki
+//                         ? `निमबाकी (₹${paidAmt.toLocaleString("en-IN")} जमा${
+//                             pendingAmt > 0
+//                               ? ` • ₹${pendingAmt.toLocaleString("en-IN")} बाकी`
+//                               : ""
+//                           })`
+//                         : pendingAmt > 0
+//                         ? `बाकी: ₹${pendingAmt.toLocaleString("en-IN")}`
+//                         : "बाकी नोंद"}
+//                     </span>
+//                   </div>
+
+//                   {/* Date + Rate Row */}
+//                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+//                     <span className="flex items-center gap-1.5">
+//                       <Calendar className="w-3.5 h-3.5 text-sky-400" />
+//                       {formatMarathiDateTime(getTripDate(trip))}
+//                     </span>
+
+//                     {trip.tripRate && (
+//                       <span className="font-semibold text-slate-300">
+//                         दर: ₹{Number(trip.tripRate).toLocaleString("en-IN")}
+//                       </span>
+//                     )}
+//                   </div>
+
+//                   {/* Extra Info */}
+//                   {trip.extraInfo && (
+//                     <p className="text-xs text-slate-200 bg-slate-950 rounded-lg px-3 py-2 flex items-start gap-1.5">
+//                       <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+//                       <span>{trip.extraInfo}</span>
+//                     </p>
+//                   )}
+
+//                   {/* Added By Role Badge (Driver vs Owner) */}
+//                   <div className="pt-0.5">
+//                     <AddedByBadge trip={trip} />
+//                   </div>
+//                 </div>
+//               );
+//             })
+//           )}
+//         </div>
+//       )}
 //     </section>
 //   );
 // }
+
 
 import { useState, useEffect, useRef } from "react";
 import {
@@ -1225,7 +1444,6 @@ import {
   History,
   Truck,
   ShieldCheck,
-  Layers,
 } from "lucide-react";
 
 const MARATHI_MONTHS = [
@@ -1472,7 +1690,6 @@ function AddedByBadge({ trip }) {
 
 export default function AllTrips({ user, onBack }) {
   const [activeTab, setActiveTab] = useState("pending"); // "pending" | "paid" | "all"
-  const [roleFilter, setRoleFilter] = useState("all"); // "all" | "driver" | "owner"
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedCustomer, setExpandedCustomer] = useState(null);
 
@@ -1518,27 +1735,13 @@ export default function AllTrips({ user, onBack }) {
     return dbTime - da;
   });
 
-  // Counts by Role (Driver vs Owner)
-  const driverTripsCount = sortedTrips.filter(
-    (t) => getTripRole(t) === "driver"
-  ).length;
-  const ownerTripsCount = sortedTrips.filter(
-    (t) => getTripRole(t) === "owner"
-  ).length;
-
-  // Apply Role Filter ("all" shows both Driver + Owner trips together)
-  const roleFilteredTrips = sortedTrips.filter((t) => {
-    if (roleFilter === "all") return true;
-    return getTripRole(t) === roleFilter;
-  });
-
   // Split trips into Paid (पेमेंट पूर्ण) vs Pending (बाकी / निमबाकी)
-  const paidTripsList = roleFilteredTrips.filter((t) => {
+  const paidTripsList = sortedTrips.filter((t) => {
     const pendingAmt = getTripPendingAmount(t);
     return t.paymentStatus === "jama" && pendingAmt === 0;
   });
 
-  const pendingTripsList = roleFilteredTrips.filter((t) => {
+  const pendingTripsList = sortedTrips.filter((t) => {
     const pendingAmt = getTripPendingAmount(t);
     return (
       t.paymentStatus === "baki" ||
@@ -1631,7 +1834,7 @@ export default function AllTrips({ user, onBack }) {
     pendingCustomersMap.values()
   ).filter(matchesSearchCustomer);
 
-  const filteredAllTrips = roleFilteredTrips.filter(
+  const filteredAllTrips = sortedTrips.filter(
     (t) =>
       !query ||
       (t.customerName || "").toLowerCase().includes(query) ||
@@ -1645,7 +1848,22 @@ export default function AllTrips({ user, onBack }) {
     0
   );
 
-  // Open settlement form for a customer
+  // Toggle pending customer bill dropdown cleanly
+  const togglePendingCustomer = (custKey) => {
+    const targetId = `pending-${custKey}`;
+    if (expandedCustomer === targetId) {
+      setExpandedCustomer(null);
+      if (settlingCustomerKey === custKey) {
+        setSettlingCustomerKey(null);
+      }
+    } else {
+      setExpandedCustomer(targetId);
+      setSettlingCustomerKey(null);
+      setSettleError("");
+    }
+  };
+
+  // Open settlement form for a customer inside the expanded bill view
   const openSettleForm = (cust) => {
     setSettlingCustomerKey(cust.key);
     setReceivedNow("");
@@ -1816,7 +2034,7 @@ export default function AllTrips({ user, onBack }) {
     }
   };
 
-  // Build WhatsApp URL with pre-filled Marathi payment reminder
+  // Build WhatsApp URL with pre-filled Marathi payment reminder (Pending tab)
   const getWhatsAppReminderUrl = (customer) => {
     const cleanPhone = (customer.mobile || "").replace(/\D/g, "");
     const formattedPhone =
@@ -1859,6 +2077,65 @@ export default function AllTrips({ user, onBack }) {
     )}`;
   };
 
+  // Build WhatsApp URL with complete paid bill receipt (Paid tab)
+  const getWhatsAppPaidBillUrl = (customer) => {
+    const cleanPhone = (customer.mobile || "").replace(/\D/g, "");
+    const formattedPhone =
+      cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+
+    const lines = [
+      `नमस्कार ${customer.name} जी,`,
+      `तुमच्या पूर्ण झालेल्या टँकर ट्रिपच्या बिलाचा संपूर्ण तपशील खालीलप्रमाणे आहे:`,
+      ``,
+      `• ग्राहक नाव: ${customer.name}`,
+      `• एकूण ट्रिप्स: ${customer.trips.length}`,
+      `• एकूण जमा रक्कम: ₹${customer.totalPaid.toLocaleString("en-IN")}`,
+      `• पेमेंट स्थिती: पूर्ण जमा (₹0 बाकी)`,
+      ``,
+      `--- ट्रिप्सचा तपशील ---`,
+    ];
+
+    customer.trips.forEach((trip, idx) => {
+      const paidAmt = getTripPaidAmount(trip);
+      const installments = getTripInstallments(trip);
+
+      lines.push(
+        `${idx + 1}) ${formatMarathiDateTime(getTripDate(trip))}`
+      );
+      lines.push(`   जमा रक्कम: ₹${paidAmt.toLocaleString("en-IN")}`);
+
+      if (trip.tripRate) {
+        lines.push(
+          `   ट्रिप दर: ₹${Number(trip.tripRate).toLocaleString("en-IN")}`
+        );
+      }
+
+      if (installments.length > 1) {
+        lines.push(`   हप्त्यांनुसार जमा:`);
+        installments.forEach((inst) => {
+          lines.push(
+            `    - ${formatMarathiDate(inst.paidAt)} (${
+              inst.label || "जमा"
+            }): ₹${Number(inst.amount || 0).toLocaleString("en-IN")}`
+          );
+        });
+      }
+
+      if (trip.extraInfo) {
+        lines.push(`   तपशील: ${trip.extraInfo}`);
+      }
+
+      lines.push(``);
+    });
+
+    lines.push(`धन्यवाद!`);
+    lines.push(`- ${user?.name || "मालक"}`);
+
+    return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(
+      lines.join("\n")
+    )}`;
+  };
+
   return (
     <section className="mt-6 space-y-4">
       {/* Back Button */}
@@ -1877,50 +2154,8 @@ export default function AllTrips({ user, onBack }) {
           सर्व ट्रिप्स आणि बिल इतिहास
         </h2>
         <p className="text-sm text-slate-400 mt-0.5">
-          ड्रायव्हर आणि मालक दोघांनी नोंदवलेल्या सर्व ट्रिप्स व बिलांचा हिशोब
+          सर्व ट्रिप्स व बिलांचा हिशोब
         </p>
-      </div>
-
-      {/* Role Filter Pills: All (Driver + Owner) | Driver Only | Owner Only */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setRoleFilter("all")}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-            roleFilter === "all"
-              ? "bg-white text-slate-950 border-white shadow"
-              : "bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700"
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>सर्व नोंदी ({sortedTrips.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRoleFilter("driver")}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-            roleFilter === "driver"
-              ? "bg-purple-500 text-white border-purple-400 shadow"
-              : "bg-slate-900 text-purple-300 border-slate-800 hover:border-purple-500/40"
-          }`}
-        >
-          <Truck className="w-3.5 h-3.5" />
-          <span>ड्रायव्हर ({driverTripsCount})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRoleFilter("owner")}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-            roleFilter === "owner"
-              ? "bg-sky-500 text-slate-950 border-sky-400 shadow"
-              : "bg-slate-900 text-sky-300 border-slate-800 hover:border-sky-500/40"
-          }`}
-        >
-          <ShieldCheck className="w-3.5 h-3.5" />
-          <span>मालक ({ownerTripsCount})</span>
-        </button>
       </div>
 
       {/* Settlement Success Banner */}
@@ -2004,7 +2239,7 @@ export default function AllTrips({ user, onBack }) {
           }`}
         >
           <Route className="w-4 h-4 shrink-0" />
-          <span>सर्व ट्रिप्स ({roleFilteredTrips.length})</span>
+          <span>सर्व ट्रिप्स ({sortedTrips.length})</span>
         </button>
       </div>
 
@@ -2021,7 +2256,7 @@ export default function AllTrips({ user, onBack }) {
       </div>
 
       {/* =================================================================== */}
-      {/* TAB 1: PENDING PAYMENTS (BAKI) + PARTIAL/FULL SETTLEMENT + WHATSAPP */}
+      {/* TAB 1: PENDING PAYMENTS (BAKI) — COLLAPSIBLE "बिल पहा" + SETTLE     */}
       {/* =================================================================== */}
       {activeTab === "pending" && (
         <div className="space-y-4">
@@ -2051,7 +2286,7 @@ export default function AllTrips({ user, onBack }) {
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               {filteredPendingCustomers.map((cust) => {
                 const isExpanded = expandedCustomer === `pending-${cust.key}`;
                 const isSettling = settlingCustomerKey === cust.key;
@@ -2063,345 +2298,359 @@ export default function AllTrips({ user, onBack }) {
                     key={cust.key}
                     className="bg-slate-900 border border-rose-500/30 rounded-2xl overflow-hidden shadow-lg"
                   >
-                    <div className="p-4 sm:p-5 space-y-4">
-                      {/* Customer Header + Current Baki Amount */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
-                            <User className="w-6 h-6 text-rose-400" />
-                          </div>
-                          <div>
-                            <h3 className="text-base sm:text-lg font-bold text-white">
-                              {cust.name}
-                            </h3>
-                            <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
-                              <Phone className="w-3 h-3 text-slate-500" />
-                              +91 {cust.mobile || "नंबर नाही"}
-                            </p>
-                            <span className="inline-block mt-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-lg bg-slate-800 text-slate-300">
-                              बाकी ट्रिप्स: {cust.trips.length}
-                            </span>
-                          </div>
+                    {/* Clickable Customer Summary Header (Same style as पूर्ण -> बिल पहा) */}
+                    <button
+                      type="button"
+                      onClick={() => togglePendingCustomer(cust.key)}
+                      className="w-full text-left p-4 sm:p-5 flex items-center justify-between gap-3 hover:bg-slate-800/40 transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+                          <User className="w-6 h-6 text-rose-400" />
                         </div>
-
-                        <div className="text-right shrink-0">
-                          <p className="text-[11px] text-rose-300 font-medium">
-                            आता बाकी रक्कम
+                        <div>
+                          <h3 className="text-base sm:text-lg font-bold text-white">
+                            {cust.name}
+                          </h3>
+                          <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
+                            <Phone className="w-3 h-3 text-slate-500" />
+                            {cust.mobile
+                              ? `+91 ${cust.mobile}`
+                              : "नंबर उपलब्ध नाही"}
                           </p>
-                          {cust.totalPending > 0 ? (
-                            <p className="text-lg sm:text-xl font-extrabold text-rose-400 flex items-center justify-end">
-                              <IndianRupee className="w-4 h-4" />
-                              {cust.totalPending.toLocaleString("en-IN")}
-                            </p>
-                          ) : (
-                            <p className="text-xs font-bold text-amber-300 mt-0.5">
-                              बाकी / निमबाकी चालू
-                            </p>
-                          )}
+                          <div className="flex flex-wrap items-center gap-2 mt-2">
+                            <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
+                              बाकी ट्रिप: {cust.trips.length}
+                            </span>
+                            {cust.totalPending > 0 ? (
+                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                                बाकी: ₹
+                                {cust.totalPending.toLocaleString("en-IN")}
+                              </span>
+                            ) : (
+                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                बाकी / निमबाकी चालू
+                              </span>
+                            )}
+                            {cust.totalPaidSoFar > 0 && (
+                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+                                जमा: ₹
+                                {cust.totalPaidSoFar.toLocaleString("en-IN")}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      {/* Previous Installments History Strip */}
-                      {cust.totalPaidSoFar > 0 && (
-                        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-amber-300 flex items-center gap-1.5">
-                              <History className="w-4 h-4 text-amber-400" />
-                              यापूर्वी जमा झालेले पैसे (हप्ते):
-                            </span>
-                            <span className="font-extrabold text-emerald-400">
-                              एकूण जमा: ₹
-                              {cust.totalPaidSoFar.toLocaleString("en-IN")}
-                            </span>
-                          </div>
-
-                          {cust.installments.length > 0 && (
-                            <div className="space-y-1 pt-1 border-t border-amber-500/20">
-                              {cust.installments.map((inst, i) => (
-                                <div
-                                  key={i}
-                                  className="flex items-center justify-between text-xs text-slate-200"
-                                >
-                                  <span>
-                                    • {formatMarathiDate(inst.paidAt)} (
-                                    {inst.label || "जमा"})
-                                  </span>
-                                  <span className="font-bold text-emerald-400">
-                                    + ₹
-                                    {Number(inst.amount || 0).toLocaleString(
-                                      "en-IN"
-                                    )}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Primary Action Buttons: Settle Payment + WhatsApp + View Details */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            isSettling
-                              ? setSettlingCustomerKey(null)
-                              : openSettleForm(cust)
-                          }
-                          className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition shadow-md cursor-pointer"
-                        >
-                          <Wallet className="w-4 h-4 shrink-0" />
-                          <span>
-                            {isSettling ? "बंद करा" : "पैसे जमा करा"}
-                          </span>
-                        </button>
-
-                        {hasValidMobile ? (
-                          <a
-                            href={getWhatsAppReminderUrl(cust)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition shadow-md"
-                          >
-                            <MessageCircle className="w-4 h-4 shrink-0" />
-                            <span>WhatsApp मेसेज</span>
-                          </a>
+                      <div className="flex items-center gap-1 text-xs text-slate-400 shrink-0">
+                        <span className="hidden sm:inline">
+                          {isExpanded ? "लपवा" : "बिल पहा"}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-5 h-5 text-slate-400" />
                         ) : (
-                          <button
-                            type="button"
-                            disabled
-                            className="w-full bg-slate-800 text-slate-500 font-semibold text-xs py-3 px-3 rounded-xl cursor-not-allowed"
-                          >
-                            नंबर नाही
-                          </button>
+                          <ChevronDown className="w-5 h-5 text-slate-400" />
+                        )}
+                      </div>
+                    </button>
+
+                    {/* Expanded Bill Details + Settle Payment Inside */}
+                    {isExpanded && (
+                      <div className="border-t border-slate-800 bg-slate-950/70 p-4 space-y-3.5">
+                        {/* Previous Installments History Strip */}
+                        {cust.totalPaidSoFar > 0 && (
+                          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                                <History className="w-4 h-4 text-amber-400" />
+                                यापूर्वी जमा झालेले पैसे (हप्ते):
+                              </span>
+                              <span className="font-extrabold text-emerald-400">
+                                एकूण जमा: ₹
+                                {cust.totalPaidSoFar.toLocaleString("en-IN")}
+                              </span>
+                            </div>
+
+                            {cust.installments.length > 0 && (
+                              <div className="space-y-1 pt-1 border-t border-amber-500/20">
+                                {cust.installments.map((inst, i) => (
+                                  <div
+                                    key={i}
+                                    className="flex items-center justify-between text-xs text-slate-200"
+                                  >
+                                    <span>
+                                      • {formatMarathiDate(inst.paidAt)} (
+                                      {inst.label || "जमा"})
+                                    </span>
+                                    <span className="font-bold text-emerald-400">
+                                      + ₹
+                                      {Number(inst.amount || 0).toLocaleString(
+                                        "en-IN"
+                                      )}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         )}
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedCustomer(
-                              isExpanded ? null : `pending-${cust.key}`
-                            )
-                          }
-                          className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer"
-                        >
-                          <Route className="w-4 h-4 text-sky-400" />
-                          <span>{isExpanded ? "लपवा" : "ट्रिप्स पहा"}</span>
-                          {isExpanded ? (
-                            <ChevronUp className="w-4 h-4" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
+                        {/* Pending Trips List */}
+                        <div className="space-y-2.5">
+                          <p className="text-xs font-semibold text-rose-400">
+                            बाकी ट्रिप्सचा तपशील:
+                          </p>
+                          {cust.trips.map((trip, idx) => {
+                            const pendingAmt = getTripPendingAmount(trip);
+                            const paidAmt = getTripPaidAmount(trip);
+                            const isNimbaki = trip.paymentStatus === "nimbaki";
 
-                      {/* INLINE SETTLEMENT PANEL (Partial or Full Payment) */}
-                      {isSettling && (
-                        <form
-                          onSubmit={(e) => handleConfirmSettlement(e, cust)}
-                          className="p-4 rounded-2xl bg-slate-950 border border-sky-500/40 space-y-3.5"
-                        >
-                          <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-                            <h4 className="text-sm font-bold text-sky-300">
-                              बाकी रक्कम जमा करा ({cust.name})
-                            </h4>
+                            return (
+                              <div
+                                key={trip.id || idx}
+                                className="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-xs text-slate-300 flex items-center gap-1.5">
+                                    <Clock className="w-3.5 h-3.5 text-slate-400" />
+                                    {formatMarathiDateTime(getTripDate(trip))}
+                                  </span>
+                                  <span
+                                    className={`text-xs font-bold px-2.5 py-0.5 rounded-lg border ${
+                                      isNimbaki
+                                        ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                                        : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                                    }`}
+                                  >
+                                    {isNimbaki
+                                      ? `निमबाकी (₹${paidAmt.toLocaleString(
+                                          "en-IN"
+                                        )} जमा${
+                                          pendingAmt > 0
+                                            ? ` • ₹${pendingAmt.toLocaleString(
+                                                "en-IN"
+                                              )} बाकी`
+                                            : ""
+                                        })`
+                                      : pendingAmt > 0
+                                      ? `बाकी: ₹${pendingAmt.toLocaleString(
+                                          "en-IN"
+                                        )}`
+                                      : "बाकी नोंद"}
+                                  </span>
+                                </div>
+
+                                {trip.tripRate && (
+                                  <p className="text-xs text-slate-400">
+                                    ट्रिप दर: ₹
+                                    {Number(trip.tripRate).toLocaleString(
+                                      "en-IN"
+                                    )}
+                                  </p>
+                                )}
+
+                                {trip.extraInfo && (
+                                  <p className="text-xs text-slate-300 bg-slate-950 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+                                    <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                                    <span>{trip.extraInfo}</span>
+                                  </p>
+                                )}
+
+                                <div>
+                                  <AddedByBadge trip={trip} />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Action Buttons Inside Expanded Bill: Settle + WhatsApp */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isSettling
+                                ? setSettlingCustomerKey(null)
+                                : openSettleForm(cust)
+                            }
+                            className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition shadow-md cursor-pointer"
+                          >
+                            <Wallet className="w-4 h-4 shrink-0" />
+                            <span>
+                              {isSettling
+                                ? "फॉर्म बंद करा"
+                                : "पैसे जमा करा (Settle)"}
+                            </span>
+                          </button>
+
+                          {hasValidMobile ? (
+                            <a
+                              href={getWhatsAppReminderUrl(cust)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 transition shadow-md"
+                            >
+                              <MessageCircle className="w-4 h-4 shrink-0" />
+                              <span>WhatsApp मेसेज</span>
+                            </a>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => setSettlingCustomerKey(null)}
-                              className="text-slate-400 hover:text-white cursor-pointer"
+                              disabled
+                              className="w-full bg-slate-800 text-slate-500 font-semibold text-xs py-3 px-3 rounded-xl cursor-not-allowed"
                             >
-                              <X className="w-4 h-4" />
+                              नंबर नाही
                             </button>
-                          </div>
-
-                          {settleError && (
-                            <p className="text-xs font-medium text-red-300 bg-red-500/15 border border-red-500/30 rounded-lg p-2.5">
-                              {settleError}
-                            </p>
                           )}
+                        </div>
 
-                          {cust.totalPending > 0 && (
-                            <div className="flex items-center justify-between gap-2 bg-slate-900 rounded-xl p-2.5 border border-slate-800">
-                              <span className="text-xs text-slate-300">
-                                एकूण बाकी:{" "}
-                                <strong className="text-rose-400">
-                                  ₹{cust.totalPending.toLocaleString("en-IN")}
-                                </strong>
-                              </span>
+                        {/* INLINE SETTLEMENT PANEL (Opens when user clicks पैसे जमा करा) */}
+                        {isSettling && (
+                          <form
+                            onSubmit={(e) => handleConfirmSettlement(e, cust)}
+                            className="p-4 rounded-2xl bg-slate-900 border border-sky-500/40 space-y-3.5"
+                          >
+                            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                              <h4 className="text-sm font-bold text-sky-300">
+                                बाकी रक्कम जमा करा ({cust.name})
+                              </h4>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setReceivedNow(String(cust.totalPending))
-                                }
-                                className="text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg cursor-pointer"
+                                onClick={() => setSettlingCustomerKey(null)}
+                                className="text-slate-400 hover:text-white cursor-pointer"
                               >
-                                पूर्ण रक्कम भरा (₹
-                                {cust.totalPending.toLocaleString("en-IN")})
+                                <X className="w-4 h-4" />
                               </button>
                             </div>
-                          )}
 
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-200 mb-1">
-                              आता किती पैसे दिले? (₹)
-                            </label>
-                            <div className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 focus-within:border-sky-400">
-                              <IndianRupee className="w-4 h-4 text-emerald-400 shrink-0" />
-                              <input
-                                type="number"
-                                min="1"
-                                placeholder="आता मिळालेली रक्कम टाका"
-                                value={receivedNow}
-                                onChange={(e) => setReceivedNow(e.target.value)}
-                                className="w-full bg-transparent py-1 text-sm text-white placeholder-slate-500 focus:outline-none"
-                              />
-                              <NumericMicButton
-                                onTranscript={(digits) => setReceivedNow(digits)}
-                                onError={setSettleError}
-                              />
-                            </div>
-                          </div>
+                            {settleError && (
+                              <p className="text-xs font-medium text-red-300 bg-red-500/15 border border-red-500/30 rounded-lg p-2.5">
+                                {settleError}
+                              </p>
+                            )}
 
-                          {cust.hasUnpricedNimbaki && (
+                            {cust.totalPending > 0 && (
+                              <div className="flex items-center justify-between gap-2 bg-slate-950 rounded-xl p-2.5 border border-slate-800">
+                                <span className="text-xs text-slate-300">
+                                  एकूण बाकी:{" "}
+                                  <strong className="text-rose-400">
+                                    ₹{cust.totalPending.toLocaleString("en-IN")}
+                                  </strong>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReceivedNow(String(cust.totalPending))
+                                  }
+                                  className="text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg cursor-pointer"
+                                >
+                                  पूर्ण रक्कम भरा (₹
+                                  {cust.totalPending.toLocaleString("en-IN")})
+                                </button>
+                              </div>
+                            )}
+
                             <div>
-                              <label className="block text-xs font-semibold text-amber-300 mb-1">
-                                अजून किती पैसे बाकी राहिले आहेत? (पूर्ण दिले
-                                असल्यास 0 ठेवा)
+                              <label className="block text-xs font-semibold text-slate-200 mb-1">
+                                आता किती पैसे दिले? (₹)
                               </label>
-                              <div className="flex items-center gap-2 bg-slate-900 border border-amber-500/40 rounded-xl px-3 py-1.5">
-                                <IndianRupee className="w-4 h-4 text-amber-400 shrink-0" />
+                              <div className="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 focus-within:border-sky-400">
+                                <IndianRupee className="w-4 h-4 text-emerald-400 shrink-0" />
                                 <input
                                   type="number"
-                                  min="0"
-                                  placeholder="0 (पूर्ण सेटल) किंवा उरलेली बाकी रक्कम"
-                                  value={extraRemainingBaki}
+                                  min="1"
+                                  placeholder="आता मिळालेली रक्कम टाका"
+                                  value={receivedNow}
                                   onChange={(e) =>
-                                    setExtraRemainingBaki(e.target.value)
+                                    setReceivedNow(e.target.value)
                                   }
                                   className="w-full bg-transparent py-1 text-sm text-white placeholder-slate-500 focus:outline-none"
                                 />
+                                <NumericMicButton
+                                  onTranscript={(digits) =>
+                                    setReceivedNow(digits)
+                                  }
+                                  onError={setSettleError}
+                                />
                               </div>
                             </div>
-                          )}
 
-                          {cust.totalPending > 0 && Number(receivedNow) > 0 && (
-                            <div className="text-xs px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between">
-                              <span className="text-slate-400">
-                                या हप्त्यानंतर उरलेली बाकी:
-                              </span>
-                              <span
-                                className={`font-bold ${
-                                  Math.max(
-                                    0,
-                                    cust.totalPending - Number(receivedNow)
-                                  ) === 0
-                                    ? "text-emerald-400"
-                                    : "text-rose-400"
-                                }`}
-                              >
-                                {Math.max(
-                                  0,
-                                  cust.totalPending - Number(receivedNow)
-                                ) === 0
-                                  ? "₹0 (बिल पूर्ण सेटल होईल)"
-                                  : `₹${Math.max(
+                            {cust.hasUnpricedNimbaki && (
+                              <div>
+                                <label className="block text-xs font-semibold text-amber-300 mb-1">
+                                  अजून किती पैसे बाकी राहिले आहेत? (पूर्ण दिले
+                                  असल्यास 0 ठेवा)
+                                </label>
+                                <div className="flex items-center gap-2 bg-slate-950 border border-amber-500/40 rounded-xl px-3 py-1.5">
+                                  <IndianRupee className="w-4 h-4 text-amber-400 shrink-0" />
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="0 (पूर्ण सेटल) किंवा उरलेली बाकी रक्कम"
+                                    value={extraRemainingBaki}
+                                    onChange={(e) =>
+                                      setExtraRemainingBaki(e.target.value)
+                                    }
+                                    className="w-full bg-transparent py-1 text-sm text-white placeholder-slate-500 focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {cust.totalPending > 0 &&
+                              Number(receivedNow) > 0 && (
+                                <div className="text-xs px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
+                                  <span className="text-slate-400">
+                                    या हप्त्यानंतर उरलेली बाकी:
+                                  </span>
+                                  <span
+                                    className={`font-bold ${
+                                      Math.max(
+                                        0,
+                                        cust.totalPending - Number(receivedNow)
+                                      ) === 0
+                                        ? "text-emerald-400"
+                                        : "text-rose-400"
+                                    }`}
+                                  >
+                                    {Math.max(
                                       0,
                                       cust.totalPending - Number(receivedNow)
-                                    ).toLocaleString("en-IN")} बाकी राहील`}
-                              </span>
+                                    ) === 0
+                                      ? "₹0 (बिल पूर्ण सेटल होईल)"
+                                      : `₹${Math.max(
+                                          0,
+                                          cust.totalPending -
+                                            Number(receivedNow)
+                                        ).toLocaleString("en-IN")} बाकी राहील`}
+                                  </span>
+                                </div>
+                              )}
+
+                            <div>
+                              <label className="block text-xs font-medium text-slate-400 mb-1">
+                                टीप (ऐच्छिक — उदा. रोख / PhonePe)
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="उदा. रोख दिले / ऑनलाइन जमा"
+                                value={settleNote}
+                                onChange={(e) => setSettleNote(e.target.value)}
+                                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
+                              />
                             </div>
-                          )}
 
-                          <div>
-                            <label className="block text-xs font-medium text-slate-400 mb-1">
-                              टीप (ऐच्छिक — उदा. रोख / PhonePe)
-                            </label>
-                            <input
-                              type="text"
-                              placeholder="उदा. रोख दिले / ऑनलाइन जमा"
-                              value={settleNote}
-                              onChange={(e) => setSettleNote(e.target.value)}
-                              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
-                            />
-                          </div>
-
-                          <button
-                            type="submit"
-                            disabled={isSavingSettlement}
-                            className="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold text-sm py-3 rounded-xl transition cursor-pointer"
-                          >
-                            {isSavingSettlement
-                              ? "अपडेट करत आहे..."
-                              : "जमा नोंदवा व हिशोब अपडेट करा"}
-                          </button>
-                        </form>
-                      )}
-                    </div>
-
-                    {/* Expanded Pending Trips Details (Both Driver + Owner) */}
-                    {isExpanded && (
-                      <div className="border-t border-slate-800 bg-slate-950/70 p-4 space-y-2.5">
-                        {cust.trips.map((trip, idx) => {
-                          const pendingAmt = getTripPendingAmount(trip);
-                          const paidAmt = getTripPaidAmount(trip);
-                          const isNimbaki = trip.paymentStatus === "nimbaki";
-
-                          return (
-                            <div
-                              key={trip.id || idx}
-                              className="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2"
+                            <button
+                              type="submit"
+                              disabled={isSavingSettlement}
+                              className="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold text-sm py-3 rounded-xl transition cursor-pointer"
                             >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-xs text-slate-300 flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                                  {formatMarathiDateTime(getTripDate(trip))}
-                                </span>
-                                <span
-                                  className={`text-xs font-bold px-2.5 py-0.5 rounded-lg border ${
-                                    isNimbaki
-                                      ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                                      : "bg-rose-500/15 text-rose-400 border-rose-500/30"
-                                  }`}
-                                >
-                                  {isNimbaki
-                                    ? `निमबाकी (₹${paidAmt.toLocaleString(
-                                        "en-IN"
-                                      )} जमा${
-                                        pendingAmt > 0
-                                          ? ` • ₹${pendingAmt.toLocaleString(
-                                              "en-IN"
-                                            )} बाकी`
-                                          : ""
-                                      })`
-                                    : pendingAmt > 0
-                                    ? `बाकी: ₹${pendingAmt.toLocaleString(
-                                        "en-IN"
-                                      )}`
-                                    : "बाकी नोंद"}
-                                </span>
-                              </div>
-
-                              {trip.tripRate && (
-                                <p className="text-xs text-slate-400">
-                                  ट्रिप दर: ₹
-                                  {Number(trip.tripRate).toLocaleString(
-                                    "en-IN"
-                                  )}
-                                </p>
-                              )}
-
-                              {trip.extraInfo && (
-                                <p className="text-xs text-slate-300 bg-slate-950 rounded-lg px-2.5 py-1.5">
-                                  {trip.extraInfo}
-                                </p>
-                              )}
-
-                              <div>
-                                <AddedByBadge trip={trip} />
-                              </div>
-                            </div>
-                          );
-                        })}
+                              {isSavingSettlement
+                                ? "अपडेट करत आहे..."
+                                : "जमा नोंदवा व हिशोब अपडेट करा"}
+                            </button>
+                          </form>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2413,7 +2662,7 @@ export default function AllTrips({ user, onBack }) {
       )}
 
       {/* =================================================================== */}
-      {/* TAB 2: PAID TRIPS / CUSTOMER BILL HISTORY (INCLUDING SETTLED BILLS) */}
+      {/* TAB 2: PAID TRIPS / CUSTOMER BILL HISTORY + WHATSAPP FULL BILL      */}
       {/* =================================================================== */}
       {activeTab === "paid" && (
         <div className="space-y-3.5">
@@ -2427,6 +2676,9 @@ export default function AllTrips({ user, onBack }) {
           ) : (
             filteredPaidCustomers.map((cust) => {
               const isExpanded = expandedCustomer === `paid-${cust.key}`;
+              const hasValidMobile =
+                (cust.mobile || "").replace(/\D/g, "").length >= 10;
+
               return (
                 <div
                   key={cust.key}
@@ -2475,7 +2727,7 @@ export default function AllTrips({ user, onBack }) {
                     </div>
                   </button>
 
-                  {/* Expanded Bill History: All Paid Trips with Installment History */}
+                  {/* Expanded Bill History: All Paid Trips + WhatsApp Full Bill Button */}
                   {isExpanded && (
                     <div className="border-t border-slate-800 bg-slate-950/70 p-4 space-y-3">
                       <p className="text-xs font-semibold text-emerald-400">
@@ -2546,6 +2798,29 @@ export default function AllTrips({ user, onBack }) {
                           </div>
                         );
                       })}
+
+                      {/* WhatsApp Full Paid Bill Button */}
+                      <div className="pt-1">
+                        {hasValidMobile ? (
+                          <a
+                            href={getWhatsAppPaidBillUrl(cust)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition shadow-md"
+                          >
+                            <MessageCircle className="w-4 h-4 shrink-0" />
+                            <span>WhatsApp वर संपूर्ण बिल पाठवा</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            className="w-full bg-slate-800 text-slate-500 font-semibold text-xs py-3 px-4 rounded-xl cursor-not-allowed"
+                          >
+                            नंबर नाही (WhatsApp पाठवता येणार नाही)
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -2556,7 +2831,7 @@ export default function AllTrips({ user, onBack }) {
       )}
 
       {/* =================================================================== */}
-      {/* TAB 3: ALL TRIPS FEED (DRIVER + OWNER COMBINED CHRONOLOGICAL LIST)  */}
+      {/* TAB 3: ALL TRIPS FEED (COMBINED CHRONOLOGICAL LIST)                 */}
       {/* =================================================================== */}
       {activeTab === "all" && (
         <div className="space-y-3">
@@ -2650,3 +2925,4 @@ export default function AllTrips({ user, onBack }) {
     </section>
   );
 }
+
