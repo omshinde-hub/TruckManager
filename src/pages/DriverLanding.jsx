@@ -1,3 +1,7 @@
+
+
+
+
 // import { useState, useEffect, useRef } from "react";
 // import {
 //   collection,
@@ -6,6 +10,7 @@
 //   addDoc,
 //   onSnapshot,
 //   increment,
+//   serverTimestamp,
 // } from "firebase/firestore";
 // import { db } from "../firebase";
 // import {
@@ -142,17 +147,26 @@
 // export default function DriverLanding({ user, isOnline, onLogout }) {
 //   const [activeTab, setActiveTab] = useState("trip"); // "trip" | "expense"
 //   const [activeMicField, setActiveMicField] = useState(null);
+//   const [isSaving, setIsSaving] = useState(false);
 
 //   // Cached customers list (Firestore + localStorage for offline search)
 //   const [customers, setCustomers] = useState(() => {
-//     const saved = localStorage.getItem("cached_customers");
-//     return saved ? JSON.parse(saved) : [];
+//     try {
+//       const saved = localStorage.getItem("cached_customers");
+//       return saved ? JSON.parse(saved) : [];
+//     } catch {
+//       return [];
+//     }
 //   });
 
 //   // Recent local entries for instant driver confirmation
 //   const [recentLogs, setRecentLogs] = useState(() => {
-//     const saved = localStorage.getItem("driver_recent_logs");
-//     return saved ? JSON.parse(saved) : [];
+//     try {
+//       const saved = localStorage.getItem("driver_recent_logs");
+//       return saved ? JSON.parse(saved) : [];
+//     } catch {
+//       return [];
+//     }
 //   });
 
 //   // Trip form states
@@ -187,7 +201,12 @@
 //         localStorage.setItem("cached_customers", JSON.stringify(list));
 //       },
 //       (err) => {
-//         console.warn("Using cached customers offline:", err.message);
+//         console.error("Firestore customers sync error:", err);
+//         if (err.code === "permission-denied") {
+//           setErrorMsg(
+//             "Firebase Permission Denied: Firestore Rules मध्ये read/write परवानगी सुरू करा."
+//           );
+//         }
 //       }
 //     );
 
@@ -229,9 +248,10 @@
 //     setCustomerMobile("");
 //   };
 
-//   // Save Trip Entry (Offline-first + Auto-merge by mobile number)
-//   const handleSaveTrip = (e) => {
+//   // Save Trip Entry (Firestore + Offline Queue + Auto-merge by mobile number)
+//   const handleSaveTrip = async (e) => {
 //     e.preventDefault();
+//     if (isSaving) return;
 //     setErrorMsg("");
 //     setSuccessMsg("");
 
@@ -269,90 +289,117 @@
 //       paymentStatus: paymentType, // "jama" | "baki" | "nimbaki"
 //       paidAmount,
 //       pendingAmount,
-//       driverName: user.name,
-//       driverMobile: user.mobile,
+//       driverName: user?.name || "",
+//       driverMobile: user?.mobile || "",
 //       createdAt: timestamp,
+//       serverCreatedAt: serverTimestamp(),
 //     };
 
-//     // 1. Add trip record to Firestore
-//     addDoc(collection(db, "trips"), tripPayload).catch((err) =>
-//       console.warn("Trip sync queued:", err)
-//     );
-
-//     // 2. Merge into existing customer profile using mobile number as unique doc ID
 //     const customerRef = doc(db, "customers", cleanMobile);
-//     setDoc(
-//       customerRef,
-//       {
-//         name: customerName.trim(),
-//         mobile: cleanMobile,
-//         tripCount: increment(1),
-//         lastTripAt: timestamp,
-//       },
-//       { merge: true }
-//     ).catch((err) => console.warn("Customer merge sync queued:", err));
-
-//     // 3. Update local customer cache immediately
-//     const existingIndex = customers.findIndex((c) => c.mobile === cleanMobile);
-//     let updatedCustomers;
-//     if (existingIndex > -1) {
-//       updatedCustomers = [...customers];
-//       updatedCustomers[existingIndex] = {
-//         ...updatedCustomers[existingIndex],
-//         name: customerName.trim(),
-//         tripCount: (updatedCustomers[existingIndex].tripCount || 0) + 1,
-//       };
-//     } else {
-//       updatedCustomers = [
-//         ...customers,
-//         {
-//           id: cleanMobile,
-//           name: customerName.trim(),
-//           mobile: cleanMobile,
-//           tripCount: 1,
-//         },
-//       ];
-//     }
-//     setCustomers(updatedCustomers);
-//     localStorage.setItem("cached_customers", JSON.stringify(updatedCustomers));
-
-//     // 4. Add to recent local logs
-//     const paymentLabel =
-//       paymentType === "jama"
-//         ? `जमा (₹${paidAmount})`
-//         : paymentType === "baki"
-//         ? `बाकी (₹${pendingAmount})`
-//         : `निमबाकी (₹${paidAmount} दिले)`;
-
-//     const newLog = {
-//       id: Date.now(),
-//       type: "trip",
-//       title: `${customerName.trim()} (${cleanMobile})`,
-//       subtitle: `${paymentLabel}${
-//         extraInfo.trim() ? ` • ${extraInfo.trim()}` : ""
-//       }`,
-//       time: new Date().toLocaleTimeString([], {
-//         hour: "2-digit",
-//         minute: "2-digit",
-//       }),
+//     const customerPayload = {
+//       name: customerName.trim(),
+//       mobile: cleanMobile,
+//       tripCount: increment(1),
+//       lastTripAt: timestamp,
+//       updatedAt: serverTimestamp(),
 //     };
-//     const nextLogs = [newLog, ...recentLogs].slice(0, 10);
-//     setRecentLogs(nextLogs);
-//     localStorage.setItem("driver_recent_logs", JSON.stringify(nextLogs));
 
-//     // Reset form
-//     setSelectedCustomer(null);
-//     setCustomerName("");
-//     setCustomerMobile("");
-//     setExtraInfo("");
-//     setPaymentType("jama");
-//     setAmountValue("");
-//     setSuccessMsg("ट्रिपची नोंद यशस्वीरित्या जतन झाली!");
+//     setIsSaving(true);
+//     try {
+//       const tripWrite = addDoc(collection(db, "trips"), tripPayload);
+//       const customerWrite = setDoc(customerRef, customerPayload, {
+//         merge: true,
+//       });
+
+//       if (navigator.onLine) {
+//         await Promise.all([tripWrite, customerWrite]);
+//       } else {
+//         tripWrite.catch((err) => console.error("Offline trip queue error:", err));
+//         customerWrite.catch((err) =>
+//           console.error("Offline customer queue error:", err)
+//         );
+//       }
+
+//       // Update local customer cache immediately
+//       const existingIndex = customers.findIndex(
+//         (c) => c.mobile === cleanMobile
+//       );
+//       let updatedCustomers;
+//       if (existingIndex > -1) {
+//         updatedCustomers = [...customers];
+//         updatedCustomers[existingIndex] = {
+//           ...updatedCustomers[existingIndex],
+//           name: customerName.trim(),
+//           tripCount: (updatedCustomers[existingIndex].tripCount || 0) + 1,
+//         };
+//       } else {
+//         updatedCustomers = [
+//           ...customers,
+//           {
+//             id: cleanMobile,
+//             name: customerName.trim(),
+//             mobile: cleanMobile,
+//             tripCount: 1,
+//           },
+//         ];
+//       }
+//       setCustomers(updatedCustomers);
+//       localStorage.setItem("cached_customers", JSON.stringify(updatedCustomers));
+
+//       // Add to recent local logs
+//       const paymentLabel =
+//         paymentType === "jama"
+//           ? `जमा (₹${paidAmount})`
+//           : paymentType === "baki"
+//           ? `बाकी (₹${pendingAmount})`
+//           : `निमबाकी (₹${paidAmount} दिले)`;
+
+//       const newLog = {
+//         id: Date.now(),
+//         type: "trip",
+//         title: `${customerName.trim()} (${cleanMobile})`,
+//         subtitle: `${paymentLabel}${
+//           extraInfo.trim() ? ` • ${extraInfo.trim()}` : ""
+//         }`,
+//         time: new Date().toLocaleTimeString([], {
+//           hour: "2-digit",
+//           minute: "2-digit",
+//         }),
+//       };
+//       const nextLogs = [newLog, ...recentLogs].slice(0, 10);
+//       setRecentLogs(nextLogs);
+//       localStorage.setItem("driver_recent_logs", JSON.stringify(nextLogs));
+
+//       // Reset form
+//       setSelectedCustomer(null);
+//       setCustomerName("");
+//       setCustomerMobile("");
+//       setExtraInfo("");
+//       setPaymentType("jama");
+//       setAmountValue("");
+//       setSuccessMsg(
+//         navigator.onLine
+//           ? "ट्रिपची नोंद Firebase मध्ये यशस्वीरित्या जतन झाली!"
+//           : "ऑफलाईन जतन झाले! इंटरनेट आल्यावर आपोआप Firebase मध्ये जाईल."
+//       );
+//     } catch (err) {
+//       console.error("Trip save failed:", err);
+//       if (err.code === "permission-denied") {
+//         setErrorMsg(
+//           "Firebase Permission Denied: Firestore Rules तपासा, डेटा सेव्ह झाला नाही."
+//         );
+//       } else {
+//         setErrorMsg("डेटा सेव्ह करताना त्रुटी आली: " + err.message);
+//       }
+//     } finally {
+//       setIsSaving(false);
+//     }
 //   };
 
 //   // Save Expense Entry (Diesel / Other with Owner vs Driver split)
-//   const handleSaveExpense = (e) => {
+//   const handleSaveExpense = async (e) => {
 //     e.preventDefault();
+//     if (isSaving) return;
 //     setErrorMsg("");
 //     setSuccessMsg("");
 
@@ -369,38 +416,63 @@
 //       details: expenseDetails.trim(),
 //       amount: numericAmount,
 //       paidBy: paidBy, // "owner" | "driver"
-//       driverName: user.name,
-//       driverMobile: user.mobile,
+//       driverName: user?.name || "",
+//       driverMobile: user?.mobile || "",
 //       createdAt: timestamp,
+//       serverCreatedAt: serverTimestamp(),
 //     };
 
-//     addDoc(collection(db, "expenses"), expensePayload).catch((err) =>
-//       console.warn("Expense sync queued:", err)
-//     );
+//     setIsSaving(true);
+//     try {
+//       const expenseWrite = addDoc(collection(db, "expenses"), expensePayload);
 
-//     const payerLabel = paidBy === "owner" ? "मालक" : "ड्रायव्हर";
-//     const newLog = {
-//       id: Date.now(),
-//       type: "expense",
-//       title: `${expenseCategory} - ₹${numericAmount}`,
-//       subtitle: `पैसे दिले: ${payerLabel}${
-//         expenseDetails.trim() ? ` • ${expenseDetails.trim()}` : ""
-//       }`,
-//       time: new Date().toLocaleTimeString([], {
-//         hour: "2-digit",
-//         minute: "2-digit",
-//       }),
-//     };
-//     const nextLogs = [newLog, ...recentLogs].slice(0, 10);
-//     setRecentLogs(nextLogs);
-//     localStorage.setItem("driver_recent_logs", JSON.stringify(nextLogs));
+//       if (navigator.onLine) {
+//         await expenseWrite;
+//       } else {
+//         expenseWrite.catch((err) =>
+//           console.error("Offline expense queue error:", err)
+//         );
+//       }
 
-//     // Reset expense form
-//     setExpenseCategory("डिझेल");
-//     setExpenseDetails("");
-//     setExpenseAmount("");
-//     setPaidBy("driver");
-//     setSuccessMsg("खर्चाची नोंद यशस्वीरित्या जतन झाली!");
+//       const payerLabel = paidBy === "owner" ? "मालक" : "ड्रायव्हर";
+//       const newLog = {
+//         id: Date.now(),
+//         type: "expense",
+//         title: `${expenseCategory} - ₹${numericAmount}`,
+//         subtitle: `पैसे दिले: ${payerLabel}${
+//           expenseDetails.trim() ? ` • ${expenseDetails.trim()}` : ""
+//         }`,
+//         time: new Date().toLocaleTimeString([], {
+//           hour: "2-digit",
+//           minute: "2-digit",
+//         }),
+//       };
+//       const nextLogs = [newLog, ...recentLogs].slice(0, 10);
+//       setRecentLogs(nextLogs);
+//       localStorage.setItem("driver_recent_logs", JSON.stringify(nextLogs));
+
+//       // Reset expense form
+//       setExpenseCategory("डिझेल");
+//       setExpenseDetails("");
+//       setExpenseAmount("");
+//       setPaidBy("driver");
+//       setSuccessMsg(
+//         navigator.onLine
+//           ? "खर्चाची नोंद Firebase मध्ये यशस्वीरित्या जतन झाली!"
+//           : "ऑफलाईन जतन झाले! इंटरनेट आल्यावर आपोआप Firebase मध्ये जाईल."
+//       );
+//     } catch (err) {
+//       console.error("Expense save failed:", err);
+//       if (err.code === "permission-denied") {
+//         setErrorMsg(
+//           "Firebase Permission Denied: Firestore Rules तपासा, खर्च सेव्ह झाला नाही."
+//         );
+//       } else {
+//         setErrorMsg("खर्च सेव्ह करताना त्रुटी आली: " + err.message);
+//       }
+//     } finally {
+//       setIsSaving(false);
+//     }
 //   };
 
 //   const expenseCategories = ["डिझेल", "टोल", "दुरुस्ती / पंक्चर", "इतर खर्च"];
@@ -823,9 +895,10 @@
 
 //             <button
 //               type="submit"
-//               className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-base py-3.5 rounded-xl transition cursor-pointer mt-2"
+//               disabled={isSaving}
+//               className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-base py-3.5 rounded-xl transition cursor-pointer mt-2"
 //             >
-//               ट्रिप जतन करा
+//               {isSaving ? "जतन करत आहे..." : "ट्रिप जतन करा"}
 //             </button>
 //           </form>
 //         )}
@@ -957,9 +1030,10 @@
 
 //             <button
 //               type="submit"
-//               className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-base py-3.5 rounded-xl transition cursor-pointer mt-2"
+//               disabled={isSaving}
+//               className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-base py-3.5 rounded-xl transition cursor-pointer mt-2"
 //             >
-//               खर्च जतन करा
+//               {isSaving ? "जतन करत आहे..." : "खर्च जतन करा"}
 //             </button>
 //           </form>
 //         )}
@@ -1027,6 +1101,8 @@ import {
   Wallet,
   Mic,
   AlertTriangle,
+  Hash,
+  MessageCircle,
 } from "lucide-react";
 
 // Reusable Voice-to-Text Mic Button Component (Marathi Speech Recognition)
@@ -1146,22 +1222,24 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
   const [activeMicField, setActiveMicField] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Cached customers list (Firestore + localStorage for offline search)
+  // Cached customers list (Safe Array check for offline search)
   const [customers, setCustomers] = useState(() => {
     try {
       const saved = localStorage.getItem("cached_customers");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
       return [];
     }
   });
 
-  // Recent local entries for instant driver confirmation
+  // Recent local entries for instant driver confirmation (Safe Array check)
   const [recentLogs, setRecentLogs] = useState(() => {
     try {
       const saved = localStorage.getItem("driver_recent_logs");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
       return [];
     }
   });
@@ -1170,6 +1248,8 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
   const [customerName, setCustomerName] = useState("");
   const [customerMobile, setCustomerMobile] = useState("");
   const [extraInfo, setExtraInfo] = useState("");
+  const [tripRate, setTripRate] = useState("");
+  const [tripCount, setTripCount] = useState("1");
   const [paymentType, setPaymentType] = useState("jama"); // "jama" | "baki" | "nimbaki"
   const [amountValue, setAmountValue] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState(null);
@@ -1245,9 +1325,38 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
     setCustomerMobile("");
   };
 
-  // Save Trip Entry (Firestore + Offline Queue + Auto-merge by mobile number)
-  const handleSaveTrip = async (e) => {
-    e.preventDefault();
+  // Update Trip Rate and auto-fill Jama/Baki total amount if applicable
+  const handleTripRateChange = (val) => {
+    setTripRate(val);
+    const nextTotal = (Number(val) || 0) * (Number(tripCount) || 0);
+    if (paymentType === "jama" || paymentType === "baki") {
+      setAmountValue(nextTotal > 0 ? String(nextTotal) : "");
+    }
+  };
+
+  // Update Trip Count and auto-fill Jama/Baki total amount if applicable
+  const handleTripCountChange = (val) => {
+    setTripCount(val);
+    const nextTotal = (Number(tripRate) || 0) * (Number(val) || 0);
+    if (paymentType === "jama" || paymentType === "baki") {
+      setAmountValue(nextTotal > 0 ? String(nextTotal) : "");
+    }
+  };
+
+  // Switch payment type and prefill from Total Amount for Jama/Baki
+  const handlePaymentTypeSelect = (type) => {
+    setPaymentType(type);
+    const currentTotal = (Number(tripRate) || 0) * (Number(tripCount) || 0);
+    if (type === "jama" || type === "baki") {
+      setAmountValue(currentTotal > 0 ? String(currentTotal) : "");
+    } else {
+      setAmountValue("");
+    }
+  };
+
+  // Save Trip Entry (Firestore + Offline Queue + Auto-merge by mobile number + Optional WhatsApp)
+  const handleSaveTrip = async (e, openWhatsApp = false) => {
+    if (e && e.preventDefault) e.preventDefault();
     if (isSaving) return;
     setErrorMsg("");
     setSuccessMsg("");
@@ -1262,30 +1371,78 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
       return;
     }
 
+    const numericRate = Number(tripRate);
+    if (!tripRate || numericRate <= 0) {
+      setErrorMsg("कृपया ट्रिप दर (भाडे) टाका.");
+      return;
+    }
+
+    const numericTrips = Number(tripCount);
+    if (!tripCount || numericTrips <= 0) {
+      setErrorMsg("कृपया किती ट्रिप झाल्या ते टाका.");
+      return;
+    }
+
+    const totalAmount = numericRate * numericTrips;
+
     const numericAmount = Number(amountValue);
     if (!amountValue || numericAmount <= 0) {
       if (paymentType === "jama") {
         setErrorMsg("जमासाठी किती पैसे जमा केले ते टाका.");
       } else if (paymentType === "baki") {
-        setErrorMsg("बाकीसाठी ट्रिप कितीला धरली (बाकी रक्कम) ते टाका.");
+        setErrorMsg("बाकीसाठी किती पैसे बाकी आहेत ते टाका.");
       } else {
         setErrorMsg("निमबाकीसाठी किती पैसे दिले ते टाका.");
       }
       return;
     }
 
+    if (paymentType === "nimbaki" && numericAmount > totalAmount) {
+      setErrorMsg("निमबाकी रक्कम एकूण रकमेपेक्षा जास्त असू शकत नाही.");
+      return;
+    }
+
     const timestamp = new Date().toISOString();
-    const paidAmount =
-      paymentType === "jama" || paymentType === "nimbaki" ? numericAmount : 0;
-    const pendingAmount = paymentType === "baki" ? numericAmount : 0;
+
+    let paidAmount = 0;
+    let pendingAmount = 0;
+
+    if (paymentType === "jama") {
+      paidAmount = numericAmount;
+      pendingAmount = Math.max(0, totalAmount - numericAmount);
+    } else if (paymentType === "baki") {
+      paidAmount = 0;
+      pendingAmount = numericAmount;
+    } else {
+      paidAmount = numericAmount;
+      pendingAmount = Math.max(0, totalAmount - numericAmount);
+    }
+
+    const effectiveStatus =
+      paymentType === "jama" && pendingAmount > 0 ? "nimbaki" : paymentType;
+
+    // Fetch existing customer's previous pending balance (even if typed manually)
+    const matchedCustomer =
+      selectedCustomer || customers.find((c) => c.mobile === cleanMobile);
+    const previousPending = Number(matchedCustomer?.pendingBalance) || 0;
+    const totalPending = Math.max(0, previousPending + pendingAmount);
+
+    const savedName = customerName.trim();
+    const savedExtra = extraInfo.trim();
 
     const tripPayload = {
-      customerName: customerName.trim(),
+      customerName: savedName,
       customerMobile: cleanMobile,
-      extraInfo: extraInfo.trim(),
-      paymentStatus: paymentType, // "jama" | "baki" | "nimbaki"
+      extraInfo: savedExtra,
+      tripRate: numericRate,
+      tripCount: numericTrips,
+      totalAmount,
+      paymentStatus: effectiveStatus, // "jama" | "baki" | "nimbaki"
       paidAmount,
       pendingAmount,
+      previousPending,
+      totalPending,
+      addedByRole: "driver",
       driverName: user?.name || "",
       driverMobile: user?.mobile || "",
       createdAt: timestamp,
@@ -1294,9 +1451,10 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
 
     const customerRef = doc(db, "customers", cleanMobile);
     const customerPayload = {
-      name: customerName.trim(),
+      name: savedName,
       mobile: cleanMobile,
-      tripCount: increment(1),
+      tripCount: increment(numericTrips),
+      pendingBalance: increment(pendingAmount),
       lastTripAt: timestamp,
       updatedAt: serverTimestamp(),
     };
@@ -1310,11 +1468,54 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
 
       if (navigator.onLine) {
         await Promise.all([tripWrite, customerWrite]);
+
+        // Send automatic WhatsApp receipt (non-blocking)
+        fetch("/api/send-whatsapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customerMobile: cleanMobile,
+            customerName: savedName,
+            tripCount: numericTrips,
+            tripRate: numericRate,
+            totalAmount,
+            paidAmount,
+            pendingAmount,
+            totalPending,
+          }),
+        }).catch((waErr) => console.error("WhatsApp send failed:", waErr));
       } else {
-        tripWrite.catch((err) => console.error("Offline trip queue error:", err));
+        tripWrite.catch((err) =>
+          console.error("Offline trip queue error:", err)
+        );
         customerWrite.catch((err) =>
           console.error("Offline customer queue error:", err)
         );
+      }
+
+      // Open WhatsApp with pre-filled Marathi bill when WhatsApp button is clicked
+      if (openWhatsApp) {
+        const waLines = [
+          `नमस्कार ${savedName} जी,`,
+          `तुमची टँकर ट्रिप नोंदवली गेली आहे:`,
+          `• ट्रिप संख्या: ${numericTrips}`,
+          `• दर (१ ट्रिप): ₹${numericRate.toLocaleString("en-IN")}`,
+          `• आजची एकूण रक्कम: ₹${totalAmount.toLocaleString("en-IN")}`,
+          `• आज जमा: ₹${paidAmount.toLocaleString("en-IN")}`,
+          `• आजची बाकी: ₹${pendingAmount.toLocaleString("en-IN")}`,
+          `• एकूण बाकी (मागीलसह): ₹${totalPending.toLocaleString("en-IN")}`,
+          savedExtra ? `• तपशील: ${savedExtra}` : null,
+          `धन्यवाद!`,
+          `- ${user?.name || "ड्रायव्हर"}`,
+        ].filter(Boolean);
+
+        const waUrl = `https://wa.me/91${cleanMobile}?text=${encodeURIComponent(
+          waLines.join("\n")
+        )}`;
+        const opened = window.open(waUrl, "_blank");
+        if (!opened) {
+          window.location.href = waUrl;
+        }
       }
 
       // Update local customer cache immediately
@@ -1326,17 +1527,20 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
         updatedCustomers = [...customers];
         updatedCustomers[existingIndex] = {
           ...updatedCustomers[existingIndex],
-          name: customerName.trim(),
-          tripCount: (updatedCustomers[existingIndex].tripCount || 0) + 1,
+          name: savedName,
+          tripCount:
+            (updatedCustomers[existingIndex].tripCount || 0) + numericTrips,
+          pendingBalance: totalPending,
         };
       } else {
         updatedCustomers = [
           ...customers,
           {
             id: cleanMobile,
-            name: customerName.trim(),
+            name: savedName,
             mobile: cleanMobile,
-            tripCount: 1,
+            tripCount: numericTrips,
+            pendingBalance: totalPending,
           },
         ];
       }
@@ -1345,19 +1549,19 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
 
       // Add to recent local logs
       const paymentLabel =
-        paymentType === "jama"
-          ? `जमा (₹${paidAmount})`
-          : paymentType === "baki"
-          ? `बाकी (₹${pendingAmount})`
-          : `निमबाकी (₹${paidAmount} दिले)`;
+        effectiveStatus === "jama"
+          ? `जमा: ₹${paidAmount}`
+          : effectiveStatus === "baki"
+          ? `बाकी: ₹${pendingAmount}`
+          : `निमबाकी (₹${paidAmount} जमा • ₹${pendingAmount} बाकी)`;
 
       const newLog = {
         id: Date.now(),
         type: "trip",
-        title: `${customerName.trim()} (${cleanMobile})`,
-        subtitle: `${paymentLabel}${
-          extraInfo.trim() ? ` • ${extraInfo.trim()}` : ""
-        }`,
+        title: `${savedName} (${cleanMobile})`,
+        subtitle: `दर: ₹${numericRate} × ${numericTrips} ट्रिप = ₹${totalAmount} • ${paymentLabel}${
+          totalPending > 0 ? ` • एकूण बाकी: ₹${totalPending}` : ""
+        }${savedExtra ? ` • ${savedExtra}` : ""}`,
         time: new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
@@ -1372,6 +1576,8 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
       setCustomerName("");
       setCustomerMobile("");
       setExtraInfo("");
+      setTripRate("");
+      setTripCount("1");
       setPaymentType("jama");
       setAmountValue("");
       setSuccessMsg(
@@ -1487,7 +1693,7 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
     baki: {
       wrapper: "bg-rose-500/10 border-rose-500/30",
       labelColor: "text-rose-300",
-      labelText: "बाकी - ट्रिप कितीला धरली / किती पैसे बाकी आहेत? (₹)",
+      labelText: "बाकी - किती पैसे बाकी आहेत? (₹)",
       inputBorder: "border-rose-500/40 focus-within:border-rose-400",
       iconColor: "text-rose-400",
       placeholder: "बाकी रक्कम टाका किंवा बोला",
@@ -1502,6 +1708,16 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
     },
   }[paymentType];
 
+  // Auto-calculated Total Amount & remaining balance preview for Nimbaki
+  const numericRatePreview = Number(tripRate) || 0;
+  const numericTripsPreview = Number(tripCount) || 0;
+  const totalAmountPreview = numericRatePreview * numericTripsPreview;
+  const numericPaidPreview = Number(amountValue) || 0;
+  const remainingNimbakiPreview =
+    paymentType === "nimbaki" && totalAmountPreview > 0
+      ? Math.max(0, totalAmountPreview - numericPaidPreview)
+      : 0;
+
   return (
     <div className="min-h-screen bg-slate-950 text-white p-4 sm:p-6">
       <div className="max-w-xl mx-auto">
@@ -1513,10 +1729,10 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
             </div>
             <div>
               <h1 className="font-bold text-base sm:text-lg leading-tight">
-                {user.name}
+                {user?.name}
               </h1>
               <p className="text-xs text-slate-400 mt-0.5">
-                ड्रायव्हर • +91 {user.mobile}
+                ड्रायव्हर • +91 {user?.mobile}
               </p>
             </div>
           </div>
@@ -1610,13 +1826,16 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
         {/* TAB 1: TRIP ENTRY FORM */}
         {activeTab === "trip" && (
           <form
-            onSubmit={handleSaveTrip}
+            onSubmit={(e) => handleSaveTrip(e, false)}
             className="mt-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white">
-                नवीन ट्रिप माहिती भरा
-              </h2>
+              <div className="flex items-center gap-2">
+                <Route className="w-5 h-5 text-emerald-400" />
+                <h2 className="text-lg font-bold text-white">
+                  नवीन ट्रिप माहिती भरा
+                </h2>
+              </div>
               <span className="text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
                 माईकने बोलून भरा
               </span>
@@ -1661,6 +1880,13 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
                       मोबाईल: {selectedCustomer.mobile} •{" "}
                       <span className="text-amber-400 font-bold">
                         मागील एकूण ट्रिप: {selectedCustomer.tripCount || 0}
+                      </span>
+                      {" • "}
+                      <span className="text-rose-400 font-bold">
+                        मागील बाकी: ₹
+                        {(selectedCustomer.pendingBalance || 0).toLocaleString(
+                          "en-IN"
+                        )}
                       </span>
                     </p>
                   </div>
@@ -1769,6 +1995,11 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
                       </p>
                       <p className="text-xs text-sky-400 font-medium mt-0.5">
                         {cust.mobile}
+                        {(cust.pendingBalance || 0) > 0 && (
+                          <span className="text-rose-400 ml-2">
+                            • बाकी: ₹{cust.pendingBalance.toLocaleString("en-IN")}
+                          </span>
+                        )}
                       </p>
                     </div>
                     <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
@@ -1805,6 +2036,73 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
               </div>
             </div>
 
+            {/* Trip Rate (एक ट्रिप दर / भाडे) + Voice Mic */}
+            <div>
+              <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                ट्रिप दर / भाडे (१ ट्रिप) (₹){" "}
+                <span className="text-red-400">*</span>
+              </label>
+              <div className="flex items-center gap-2 bg-slate-950 border border-sky-500/40 rounded-xl px-3 py-1.5 focus-within:border-sky-400">
+                <IndianRupee className="w-4 h-4 text-sky-400 shrink-0" />
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="१ ट्रिप कितीला ठरली ती रक्कम टाका किंवा बोला"
+                  value={tripRate}
+                  onChange={(e) => handleTripRateChange(e.target.value)}
+                  className="w-full bg-transparent py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none"
+                />
+                <VoiceMicButton
+                  fieldId="driverTripRate"
+                  activeMicField={activeMicField}
+                  setActiveMicField={setActiveMicField}
+                  isNumeric={true}
+                  onError={setErrorMsg}
+                  onTranscript={(digits) => handleTripRateChange(digits)}
+                />
+              </div>
+            </div>
+
+            {/* Trip Count (किती ट्रिप झाल्या?) + Voice Mic */}
+            <div>
+              <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                किती ट्रिप झाल्या? (ट्रिप संख्या){" "}
+                <span className="text-red-400">*</span>
+              </label>
+              <div className="flex items-center gap-2 bg-slate-950 border border-sky-500/40 rounded-xl px-3 py-1.5 focus-within:border-sky-400">
+                <Hash className="w-4 h-4 text-sky-400 shrink-0" />
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="एकूण ट्रिप संख्या टाका किंवा बोला (उदा. 4)"
+                  value={tripCount}
+                  onChange={(e) => handleTripCountChange(e.target.value)}
+                  className="w-full bg-transparent py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none"
+                />
+                <VoiceMicButton
+                  fieldId="driverTripCount"
+                  activeMicField={activeMicField}
+                  setActiveMicField={setActiveMicField}
+                  isNumeric={true}
+                  onError={setErrorMsg}
+                  onTranscript={(digits) => handleTripCountChange(digits)}
+                />
+              </div>
+
+              {/* Total Amount Display */}
+              {totalAmountPreview > 0 && (
+                <div className="mt-2.5 px-3.5 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-between text-xs sm:text-sm">
+                  <span className="text-sky-200 font-medium">
+                    एकूण रक्कम (₹{numericRatePreview.toLocaleString("en-IN")} ×{" "}
+                    {numericTripsPreview} ट्रिप):
+                  </span>
+                  <span className="text-base font-bold text-emerald-400">
+                    ₹{totalAmountPreview.toLocaleString("en-IN")}
+                  </span>
+                </div>
+              )}
+            </div>
+
             {/* Paise (3 Sections: Jama, Baki, Nimbaki) */}
             <div>
               <label className="block text-sm font-medium text-slate-200 mb-2">
@@ -1813,10 +2111,7 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
               <div className="grid grid-cols-3 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    setPaymentType("jama");
-                    setAmountValue("");
-                  }}
+                  onClick={() => handlePaymentTypeSelect("jama")}
                   className={`py-3 rounded-xl font-bold text-sm border transition cursor-pointer ${
                     paymentType === "jama"
                       ? "bg-emerald-500 text-slate-950 border-emerald-400"
@@ -1828,10 +2123,7 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setPaymentType("baki");
-                    setAmountValue("");
-                  }}
+                  onClick={() => handlePaymentTypeSelect("baki")}
                   className={`py-3 rounded-xl font-bold text-sm border transition cursor-pointer ${
                     paymentType === "baki"
                       ? "bg-rose-500 text-white border-rose-400"
@@ -1843,10 +2135,7 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setPaymentType("nimbaki");
-                    setAmountValue("");
-                  }}
+                  onClick={() => handlePaymentTypeSelect("nimbaki")}
                   className={`py-3 rounded-xl font-bold text-sm border transition cursor-pointer ${
                     paymentType === "nimbaki"
                       ? "bg-amber-500 text-slate-950 border-amber-400"
@@ -1888,15 +2177,38 @@ export default function DriverLanding({ user, isOnline, onLogout }) {
                   onTranscript={(digits) => setAmountValue(digits)}
                 />
               </div>
+
+              {/* Remaining balance helper for Nimbaki */}
+              {paymentType === "nimbaki" && totalAmountPreview > 0 && (
+                <p className="text-xs text-amber-200 mt-2 font-medium">
+                  उरलेली बाकी रक्कम:{" "}
+                  <span className="font-bold text-rose-300">
+                    ₹{remainingNimbakiPreview.toLocaleString("en-IN")}
+                  </span>
+                </p>
+              )}
             </div>
 
-            <button
-              type="submit"
-              disabled={isSaving}
-              className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-base py-3.5 rounded-xl transition cursor-pointer mt-2"
-            >
-              {isSaving ? "जतन करत आहे..." : "ट्रिप जतन करा"}
-            </button>
+            {/* Save & Save + WhatsApp Buttons Side by Side */}
+            <div className="grid grid-cols-2 gap-2.5 mt-2">
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-sm sm:text-base py-3.5 px-3 rounded-xl transition cursor-pointer"
+              >
+                {isSaving ? "जतन करत आहे..." : "ट्रिप जतन करा"}
+              </button>
+
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={(e) => handleSaveTrip(e, true)}
+                className="w-full bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white font-bold text-sm sm:text-base py-3.5 px-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>{isSaving ? "जतन..." : "जतन + WhatsApp"}</span>
+              </button>
+            </div>
           </form>
         )}
 
